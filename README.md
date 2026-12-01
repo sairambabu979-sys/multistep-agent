@@ -407,7 +407,16 @@ Messages API ([ADR-008](docs/adr/008-llm-gateway.md)):
 - each turn's `max_tokens` is planned so its worst case fits the remaining reservation, and
   refusal fallbacks are billed per attempt at each model's price;
 - failures after the stream started, which the SDK cannot retry, are retried by the gateway;
-- paid turns are stored before use, so an invocation re-run after a crash replays them.
+- paid turns are stored before use, so an invocation re-run after a crash replays them;
+- the prompt cache lives an hour (`[api].cache_ttl`, `"1h"` or `"5m"`), so a long command,
+  a gate or a person between two turns does not mean writing the prefix again. A 1-hour
+  write costs 2× input and is priced so
+  ([ADR-021](docs/adr/021-prompt-cache-ttl.md));
+- tool results are bounded. A `read_file` view is at most `[sandbox].view_limit_chars`
+  (32,000) characters, and a view that is cut says which line to read on from. On
+  invocations with tools, the API clears old tool results once a prompt passes 200,000
+  tokens (`[api.context_management]`), and each turn records what was cleared
+  ([ADR-022](docs/adr/022-bounded-tool-results.md)).
 
 Check a real connection (a two-turn tool round trip, well under a cent):
 
@@ -428,12 +437,15 @@ ANTHROPIC_API_KEY=... uv run msa llm ping
 - the **Tester** writes acceptance tests at the same time, in its own worktree at the base
   tree, so it never sees the implementation it is testing;
 - **STATIC_ANALYSIS** runs ruff, the ruff format check, mypy and the preference checks on
-  the head tree, every one of them, and the failure report goes back to the Coder verbatim;
+  the head tree, every one of them, up to `[verify].concurrency` (3) at a time, and the
+  failure report goes back to the Coder verbatim, in the same order every time;
 - **UNIT_TESTING** proves the acceptance tests mean something: each must fail on the base tree
   and pass on the head; a failing test is rerun alone, and a flaky one is reported and sent
   back, never skipped; consistent failures are triaged to the Coder or the Tester; and a
   Tester revision that drops a check is refused
-  ([ADR-012](docs/adr/012-tester-and-evidence.md));
+  ([ADR-012](docs/adr/012-tester-and-evidence.md)). It stops early where the answer is
+  known: an error in collection, a fixture or an import is not rerun, and once an
+  acceptance test fails on the head the base tree is not run at all;
 - **no test that did not run counts**: skipped, xfailed and uncollected acceptance tests
   are refused; they run in a pytest session of their own, under a pytest configuration the
   Coder may not change; and every check runs on exactly the files that will be delivered
@@ -453,7 +465,8 @@ ANTHROPIC_API_KEY=... uv run msa llm ping
 - **SECURITY_REVIEW** finds secrets and insecure calls (`eval`, shell commands, unpickling,
   unsafe YAML, TLS verification off) in the syntax tree of what the change adds, and lists
   every dependency manifest it touched. It audits the pinned Python dependencies the
-  change adds with pip-audit, and a known vulnerability blocks; an audit that cannot run
+  change adds with pip-audit, installed with msa, and a known vulnerability blocks; an
+  audit that cannot run
   says why without blocking, and `[security].audit_command = []` turns it off
   ([ADR-020](docs/adr/020-dependency-audit.md));
 - the **Release Verifier** rebuilds the patch, checks it once more, and writes the PR;
