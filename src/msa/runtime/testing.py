@@ -18,13 +18,18 @@ the build worktree holds ``tree``. Then:
 4. **Every acceptance test ran and passed.** Each test the Tester wrote (found in its
    source, as pytest finds tests) must appear in that run as *passed*: skipped, xfailed and
    never-collected tests are not evidence, whatever made them so.
-5. **Flakes are told apart, never skipped.** Each failing test is rerun alone, up to
+5. **Flakes are told apart, never skipped.** Each test that fails is rerun alone, up to
    ``[testing].flake_reruns`` times. A test with mixed results is ``flaky``: it is reported
-   and goes back to the Tester. It is never quarantined to get a green run.
+   and goes back to the Tester. It is never quarantined to get a green run. A test that
+   *errored* (in collection, an import or a fixture, not in its own body) is not rerun: a
+   rerun reproduces it, at the cost of another pytest process. It is a consistent failure.
 6. **Every acceptance test fails before the change (fail-before).** The acceptance tests
    run against the base tree in a scratch worktree. A test that passes there would pass
    whatever the Coder did, so it is rejected (I-03); so is one that is skipped there or does
    not run. A collection error counts as failing, the usual way a test of new code fails.
+   When an acceptance test already fails on the head tree, the tree cannot pass whatever the
+   base shows, so the base run is skipped: the matrix says "not judged", and fail-before is
+   judged on the revised tree, as it must be before any tree passes.
 7. **Consistent failures are triaged** by the Tester role, read-only: ``impl_bug`` goes to
    the Coder, ``test_bug`` to the Tester, ``environment`` blocks the stage for a person to
    fix (no agent can). Flaky, rejected and non-running tests are the Tester's without
@@ -235,7 +240,7 @@ def before_text(cases: Sequence[Case]) -> str:
 def judge(
     authored: Mapping[str, list[str]],
     after: Run,
-    before: Run,
+    before: Run | None,
     found: Findings,
     *,
     repro: Collection[str] = (),
@@ -244,12 +249,18 @@ def judge(
     it. Failing after is for triage; anything else is the Tester's to fix, without a model.
 
     ``repro`` modules settled a dispute: they failed on the head tree they disputed, which
-    is their fail-before, so the base tree does not judge them (ADR-014)."""
+    is their fail-before, so the base tree does not judge them (ADR-014). With no ``before``
+    run (skipped: an acceptance test failed on the head tree), fail-before is not judged."""
     for module, names in sorted(authored.items()):
         for name in names:
             test = f"{module}::{name}"
             now = after_text(cases_of(after, module, name), found.flaky)
-            then = "repro" if module in repro else before_text(cases_of(before, module, name))
+            if module in repro:
+                then = "repro"
+            elif before is None:
+                then = "not judged"
+            else:
+                then = before_text(cases_of(before, module, name))
             found.matrix.append((test, then, now))
             if now == "not run":
                 found.tester.append(
@@ -263,7 +274,7 @@ def judge(
                     "pass, so it may not be skipped, xfailed or conditional on the environment."
                 )
                 continue
-            if then in {"fail", "repro"}:
+            if then in {"fail", "repro", "not judged"}:
                 continue
             found.rejected.append(test)
             if then == "pass":
@@ -376,7 +387,9 @@ class TestSuiteExecutor:
             )
             failed += accepted.failed
         for case in failed:
-            if "::" not in case.nodeid:  # a module that does not import: one failure
+            # A module that does not import is one failure; a test that errored (collection,
+            # an import, a fixture) would error again. Only a test's own failure can flake.
+            if "::" not in case.nodeid or case.error:
                 found.failures.append(case)
                 continue
             results = await self._rerun(sandbox, case.nodeid, junit)
@@ -397,7 +410,15 @@ class TestSuiteExecutor:
             repro = {m for m in modules if m.startswith(repro_dir)}
             judged = [m for m in modules if m not in repro]
             before = (
-                await self._before(base, tree, owned, judged, junit)
+                await self._fail_before(
+                    base,
+                    tree,
+                    owned=owned,
+                    judged=judged,
+                    junit=junit,
+                    accepted=accepted,
+                    found=found,
+                )
                 if judged
                 else Run(suite.done, ())
             )
@@ -439,6 +460,32 @@ class TestSuiteExecutor:
             if results[-1]:
                 break  # one pass after a failure is already mixed: flaky
         return results
+
+    async def _fail_before(
+        self,
+        base: TreeHash,
+        tree: TreeHash,
+        *,
+        owned: Sequence[str],
+        judged: list[str],
+        junit: Path,
+        accepted: Run,
+        found: Findings,
+    ) -> Run | None:
+        """The acceptance tests' run on the base tree; or None, without running it, when one
+        of them already fails on the head tree, consistently or flakily. The stage fails
+        whatever the base shows then, so fail-before waits for the revised tree."""
+        acceptance = {c.nodeid for c in accepted.cases}
+        failing = ({c.nodeid for c in found.failures} | set(found.flaky)) & acceptance
+        if not failing:
+            return await self._before(base, tree, owned, judged, junit)
+        found.sections.append(
+            "## Fail-before on the base tree: not judged yet\n\n"
+            f"{len(failing)} acceptance test(s) fail on the head tree, so it cannot pass "
+            "whatever the base tree shows. The base run is skipped; fail-before is judged on "
+            "the revised tree.\n"
+        )
+        return None
 
     async def _before(
         self,

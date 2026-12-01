@@ -35,7 +35,7 @@ from msa.runtime import live
 from msa.runtime.context import RunContext, reservation
 from msa.runtime.intake import ValidationExecutor
 from msa.runtime.roles import CoderExecutor, Revisions, TesterExecutor
-from msa.runtime.testing import TestSuiteExecutor, parse_junit
+from msa.runtime.testing import Findings, TestSuiteExecutor, parse_junit
 from msa.runtime.verify import VerifyExecutor, check_argv, outside, pytest_configuration
 from msa.tools.errors import CommandUnavailable
 from msa.tools.paths import Root
@@ -240,6 +240,71 @@ def test_static_checks_run_one_at_a_time_with_a_concurrency_of_one(
     answer = asyncio.run(VerifyExecutor(run).execute(effect(RunStaticAnalysis(tree=tree)), now=T0))
     assert isinstance(answer, StaticAnalysisPassed)
     assert running["most"] == 1
+
+
+def unit_tests(
+    run: RunContext, monkeypatch: pytest.MonkeyPatch, module: str
+) -> tuple[Findings, list[str]]:
+    """UNIT_TESTING on the base tree plus one acceptance module, up to triage (stubbed: it
+    would ask the model). Returns what the stage found and the JUnit reports it wrote."""
+    base = asyncio.run(run.worktree.snapshot())
+    path = run.worktree.path / "tests" / "acceptance" / "test_new.py"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(module)
+    tree = asyncio.run(run.worktree.snapshot())
+    seen: list[Findings] = []
+
+    async def triage(*args: object) -> None:  # stands in for TestSuiteExecutor._triage
+        found = args[-1]
+        assert isinstance(found, Findings)
+        seen.append(found)
+
+    monkeypatch.setattr(TestSuiteExecutor, "_triage", triage)
+    command = RunUnitTests(tree=tree, base_tree=base)
+    asyncio.run(TestSuiteExecutor(run).execute(effect(command, 1_000), now=T0))
+    assert len(seen) == 1, "the stage did not reach triage"
+    reports = sorted(p.name for p in (run.files.directory / "junit").rglob("*.xml"))
+    return seen[0], reports
+
+
+FAILS = 'def test_says_hello() -> None:\n    said = ["hello"]\n    assert said == ["goodbye"]\n'
+ERRORS = (
+    "import pytest\n\n\n@pytest.fixture\ndef helper() -> None:\n"
+    "    raise ImportError(\"no module named 'helper'\")\n\n\n"
+    "def test_uses_it(helper: None) -> None:\n    assert helper is None\n"
+)
+
+
+def test_the_base_run_is_skipped_once_an_acceptance_test_fails_on_head(
+    run: RunContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The head tree already fails the stage, so the base tree's run could change nothing:
+    no scratch worktree, no before.xml. Fail-before waits for a revised tree."""
+    found, reports = unit_tests(run, monkeypatch, FAILS)
+    assert found.matrix == [("tests/acceptance/test_new.py::test_says_hello", "not judged", "fail")]
+    assert "before.xml" not in reports
+    assert not run.base_worktree.path.exists()
+    assert any(
+        s.startswith("## Fail-before on the base tree: not judged yet") for s in found.sections
+    )
+    assert found.rejected == []  # nothing is rejected for a run that did not happen
+    # A test's own failure is still rerun, to tell a flake apart.
+    assert [r for r in reports if r.startswith("rerun-")] == [
+        "rerun-0.xml",
+        "rerun-1.xml",
+        "rerun-2.xml",
+    ]
+
+
+def test_a_test_that_errored_is_not_rerun(run: RunContext, monkeypatch: pytest.MonkeyPatch) -> None:
+    """An error in a fixture (here an import) comes back on every rerun: it is a consistent
+    failure, triaged at once."""
+    found, reports = unit_tests(run, monkeypatch, ERRORS)
+    (failure,) = found.failures
+    assert failure.nodeid == "tests/acceptance/test_new.py::test_uses_it"
+    assert failure.error
+    assert not [r for r in reports if r.startswith("rerun-")]
+    assert found.flaky == {}
 
 
 def test_a_check_that_cannot_run_fails_the_effect_not_the_code(run: RunContext) -> None:
