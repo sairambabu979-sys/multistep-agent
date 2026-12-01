@@ -69,6 +69,9 @@ by [git-cliff](https://git-cliff.org). Regenerate with `make changelog`; do not 
 - **release:** a revised run's PR says its summary is the plan's, and lists each revision ([`8c2d470`](https://github.com/sairambabu979-sys/multistep-agent/commit/8c2d4700b3de2c45593ac719b6672462478b1336))
 - **test:** the parked-run Temporal test waits for the park it asserts on ([`f2fd34d`](https://github.com/sairambabu979-sys/multistep-agent/commit/f2fd34dedfccbe6e2e25dac2c9e747bc2049c675))
 - **ci:** mutmut copies evals/ whole, so the nightly mutation run starts ([`6a7cd58`](https://github.com/sairambabu979-sys/multistep-agent/commit/6a7cd580e0f87cc7ef4d11a3600dd78127356c81))
+- **cli:** refuse `inspect --at` past the run's last event ([`a1473bf`](https://github.com/sairambabu979-sys/multistep-agent/commit/a1473bf998cea4a9efe739acd0c6e3d42e80d93b))
+- **journal:** `load(upto=...)` past the head raises instead of clamping ([`cb237c7`](https://github.com/sairambabu979-sys/multistep-agent/commit/cb237c7981763c661cfb18aaa7f4b64586111aef))
+- **journal:** PastTheEnd survives a pickle round trip ([`4f0cd72`](https://github.com/sairambabu979-sys/multistep-agent/commit/4f0cd720657799b74cdead50d786308ed3f4ee95))
 - **sandbox:** a preference's ripgrep check runs on this machine ([`743d73f`](https://github.com/sairambabu979-sys/multistep-agent/commit/743d73f7ea1dbf45345cb6082354fbdb56566f9f))
 - **sandbox:** only ripgrep may skip the container ([`6267165`](https://github.com/sairambabu979-sys/multistep-agent/commit/6267165aa026a81ce16db18e8e944579f8d7ea70))
 - **sandbox:** a regex check confines its paths again before ripgrep runs here ([`b9cd7d1`](https://github.com/sairambabu979-sys/multistep-agent/commit/b9cd7d1cf38c17d082c1a7c2a81366762b5dc08b))
@@ -114,6 +117,7 @@ by [git-cliff](https://git-cliff.org). Regenerate with `make changelog`; do not 
 - **security:** the M10 security checklist, and the README quickstart checked in CI ([`1515504`](https://github.com/sairambabu979-sys/multistep-agent/commit/1515504599723f8b1252696c77a6e38ce53d8f45))
 - **changelog:** regenerate ([`7a66566`](https://github.com/sairambabu979-sys/multistep-agent/commit/7a66566488576d73b9f5957e3b43b9525e05fe9a))
 - **changelog:** regenerate ([`07c7424`](https://github.com/sairambabu979-sys/multistep-agent/commit/07c7424e391051b3713ba477c6398d004dd0b707))
+- **changelog:** regenerate ([`2a72256`](https://github.com/sairambabu979-sys/multistep-agent/commit/2a72256e3d47f89a512a382a268cf23689c12b0e))
 
 ### Tests
 
@@ -131,6 +135,7 @@ by [git-cliff](https://git-cliff.org). Regenerate with `make changelog`; do not 
 - **sandbox:** the container demo shows nothing else ran on this machine ([`d0e7741`](https://github.com/sairambabu979-sys/multistep-agent/commit/d0e77410e4dc566d53132e900c04fc40172d5d64))
 - **agents:** the never-instructions sentence must be one sentence ([`8df0d74`](https://github.com/sairambabu979-sys/multistep-agent/commit/8df0d74454c24b1510263b6817b5b712c6c8b40a))
 - **sandbox:** the demo image installs uv.lock's versions and hashes on a pinned base ([`20459a7`](https://github.com/sairambabu979-sys/multistep-agent/commit/20459a748e5437eb06c20834856cd9560a9a5016))
+- **ci:** the quickstart job gets nothing a pull request's tests do not ([`480782a`](https://github.com/sairambabu979-sys/multistep-agent/commit/480782a8901c623ae9b5262c8e99c397ee2cf022))
 
 ### Build and tooling
 
