@@ -27,7 +27,11 @@ gate re-runs after a revision).
 from __future__ import annotations
 
 import ast
+import importlib.util
+import os
 import re
+import shutil
+import sys
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -249,6 +253,20 @@ def owner_of(issues: Sequence[Issue], tester: Sequence[str]) -> Owner:
 # ---------- the executor
 
 
+def audit_argv(command: Sequence[str], path: str) -> list[str]:
+    """``[security].audit_command`` as it runs. pip-audit is one of msa's own dependencies,
+    but an install that puts only ``msa`` on PATH (``uv tool install``, ``pipx``) leaves its
+    ``pip-audit`` command unreachable. Then the one installed with msa runs, by msa's own
+    interpreter, so the audit that is on by default works wherever msa does (ADR-020)."""
+    if (
+        tuple(command[:1]) == ("pip-audit",)
+        and shutil.which("pip-audit", path=path) is None
+        and importlib.util.find_spec("pip_audit") is not None
+    ):
+        return [sys.executable, "-m", "pip_audit", *command[1:]]
+    return list(command)
+
+
 class SecurityExecutor:
     def __init__(self, context: RunContext) -> None:
         self.context = context
@@ -412,7 +430,8 @@ class SecurityExecutor:
         )
         requirements.parent.mkdir(parents=True, exist_ok=True)
         requirements.write_text(dependencies.requirements(pins), encoding="utf-8")
-        argv = [*policy.audit_command, "--no-deps", "--disable-pip", "--progress-spinner", "off"]
+        argv = audit_argv(policy.audit_command, os.environ.get("PATH", ""))
+        argv += ["--no-deps", "--disable-pip", "--progress-spinner", "off"]
         argv += ["--format", "json", "--requirement", str(requirements)]
         sandbox = ctx.sandbox(Role.CODER)
         try:
