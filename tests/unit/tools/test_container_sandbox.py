@@ -13,6 +13,7 @@ import json
 import os
 import shutil
 import stat
+import subprocess
 import sys
 from pathlib import Path
 
@@ -27,7 +28,13 @@ from msa.skills.preferences import resolve, store
 from msa.skills.preferences.schema import RegexCheck
 from msa.tools.errors import CommandRejected, CommandUnavailable
 from msa.tools.paths import Root
-from msa.tools.sandbox import ContainerSandbox, LocalSandbox, container_problem, make_sandbox
+from msa.tools.sandbox import (
+    ContainerSandbox,
+    LocalSandbox,
+    container_problem,
+    git_metadata,
+    make_sandbox,
+)
 from tests.support.containers import IMAGE, needs_containers
 from tests.support.llm import config as msa_config
 
@@ -122,11 +129,62 @@ def test_only_the_harness_output_directories_outside_the_worktree_are_mounted(
     inside = root.path / "reports" / "x.xml"
     box = ContainerSandbox(root, config())
     argv = ["pytest", f"--junitxml={junit}", str(inside), "./tests", "--", "tests/a.py"]
+    # Absolute paths that are not reports: once, their directories were mounted writable.
+    argv += ["/etc/passwd", f"--rootdir={tmp_path / 'elsewhere'}", f"--basetemp={tmp_path}/b"]
     mounts = [a for a in box.container_args(argv, "n") if a.startswith("type=bind")]
     assert mounts == [
         f"type=bind,src={root.path},dst={root.path}",
         f"type=bind,src={junit.parent},dst={junit.parent}",
     ]
+
+
+def git(cwd: Path, *args: str) -> str:
+    done = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=True)
+    return done.stdout.strip()
+
+
+def test_a_repositorys_git_metadata_is_mounted_read_only(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git(repo, "init", "-q")
+    args = ContainerSandbox(Root.at(repo), config()).container_args(["true"], "n")
+    dot = repo / ".git"
+    assert f"type=bind,src={dot},dst={dot},readonly" in values(args, "--mount")
+    assert {"GIT_OPTIONAL_LOCKS=0", "GIT_CONFIG_KEY_0=safe.directory"} <= set(values(args, "--env"))
+
+
+def test_a_linked_worktree_mounts_the_repositorys_common_git_directory(tmp_path: Path) -> None:
+    """Run worktrees are linked ones: their .git is a file pointing into the repository's."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git(repo, "init", "-q")
+    git(
+        repo,
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@t",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "x",
+    )
+    worktree = tmp_path / "state" / "work"
+    git(repo, "worktree", "add", "-q", "--detach", str(worktree))
+    assert (worktree / ".git").is_file()
+    common = (repo / ".git").resolve()
+    assert git_metadata(worktree) == [common]  # the worktree's own gitdir lies inside it
+    args = ContainerSandbox(Root.at(worktree), config()).container_args(["true"], "n")
+    mounts = values(args, "--mount")
+    assert f"type=bind,src={common},dst={common},readonly" in mounts
+    assert mounts[0] == f"type=bind,src={worktree},dst={worktree}"  # writable, as before
+
+
+def test_a_directory_outside_git_mounts_no_git_metadata(root: Root) -> None:
+    assert git_metadata(root.path) == []
+    args = ContainerSandbox(root, config()).container_args(["true"], "n")
+    assert not [m for m in values(args, "--mount") if m.endswith(",readonly")]
 
 
 def test_a_path_that_cannot_be_mounted_is_refused(tmp_path: Path) -> None:

@@ -18,6 +18,7 @@ function run(phase: string, pending: string[], overrides: Partial<RunDetail> = {
     driving: false,
     driver_error: null,
     question: null,
+    publication: null,
     state: {
       findings: [{ id: "c0-1", severity: "blocker", status: "open", raised_on: "x" }],
     } as unknown as RunDetail["state"],

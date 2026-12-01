@@ -15,8 +15,7 @@ import click
 import pytest
 from typer.testing import CliRunner
 
-from msa import cli
-from msa.cli import app
+from msa.cli import app, common
 from msa.config import MsaConfig
 from msa.core.ids import RunId
 from msa.evals import runner
@@ -92,7 +91,7 @@ def test_run_refuses_an_unbuilt_arm_before_spending(arm: str, tmp_path: Path) ->
 
 def test_run_then_report(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("MSA_USER_PREFERENCES", str(tmp_path / "no-user-layer.yaml"))
-    monkeypatch.setattr(cli, "_client", scripts(GOOD))
+    monkeypatch.setattr(common, "_client", scripts(GOOD))
     out = tmp_path / "results"
     ran = CliRunner().invoke(
         app,
@@ -141,7 +140,7 @@ def test_an_effort_given_for_one_eval_reaches_every_request_and_every_record(
         made.append(client := factory(settings, environment))
         return client
 
-    monkeypatch.setattr(cli, "_client", recording)
+    monkeypatch.setattr(common, "_client", recording)
     out = tmp_path / "results"
     ran = CliRunner().invoke(
         app,

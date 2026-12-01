@@ -107,6 +107,7 @@ export default function RunPage() {
   if (!run.data) return <p role="status">Loading the run…</p>;
   const detail = run.data;
   const state = detail.state;
+  const publication = detail.publication ?? state.publication; // a retry, else the run's own
   const gates = (["static", "unit", "integration", "security"] as const).map((gate) => ({
     gate,
     holds: state.evidence[gate] !== null && state.evidence[gate] === state.head_tree,
@@ -169,9 +170,9 @@ export default function RunPage() {
                     <dd>{state.approved_by ?? "-"}</dd>
                   </dl>
                 </Card>
-                {state.publication && (
+                {publication && (
                   <Card title="Release">
-                    <PublicationFacts publication={state.publication} />
+                    <PublicationFacts publication={publication} />
                   </Card>
                 )}
               </div>

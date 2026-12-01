@@ -38,6 +38,7 @@ from msa.config import postgres_url_problem
 from msa.core import ReplayError, RunState, fold, replay
 from msa.core.events import AnyEvent, EventBase, RunStarted
 from msa.core.ids import RunId
+from msa.core.values import Publication
 from msa.runtime.codec import (
     CURRENT_EVENT_VERSION,
     STATE_VERSION,
@@ -49,7 +50,9 @@ from msa.runtime.codec import (
     event_kind,
 )
 
-SCHEMA_VERSION = 2  # v2: the runs table keeps the rollups /api/metrics reads (ADR-023)
+# v2: the runs table keeps the rollups /api/metrics reads (ADR-023).
+# v3: each retry of a completed run's publication (ADR-024).
+SCHEMA_VERSION = 3
 
 # One schema for both backends. SQLite stores these tables WITHOUT ROWID (they are keyed
 # by their primary key anyway); PostgreSQL has no such clause. Payloads are TEXT on both,
@@ -80,6 +83,16 @@ _TABLES = (
     state       TEXT NOT NULL,
     PRIMARY KEY (run_id, seq)
 )""",
+    # A completed run takes no more events (the core refuses them), so publishing its
+    # release again is recorded here, append-only, beside its history (ADR-024).
+    """CREATE TABLE publications (
+    run_id      TEXT NOT NULL REFERENCES runs(run_id),
+    attempt     INTEGER NOT NULL CHECK (attempt >= 1),
+    recorded_at TEXT NOT NULL,
+    principal   TEXT NOT NULL,
+    publication TEXT NOT NULL,           -- JSON: a Publication
+    PRIMARY KEY (run_id, attempt)
+)""",
 )
 
 
@@ -94,6 +107,14 @@ _ROLLUPS = (
     ("working_seconds", "DOUBLE PRECISION NOT NULL DEFAULT 0"),  # started to now, less paused
 )
 ROLLUP_COLUMNS = tuple(name for name, _ in _ROLLUPS)
+_PUBLICATIONS = _TABLES[-1]
+
+
+def _if_not_exists(statement: str) -> str:
+    """A migration's CREATE TABLE, safe to run on a journal that already has the table."""
+    return statement.replace("CREATE TABLE ", "CREATE TABLE IF NOT EXISTS ", 1)
+
+
 _SCHEMA: tuple[str, ...] = tuple(
     table.replace("{rollups}", ",\n    ".join(f"{name} {kind}" for name, kind in _ROLLUPS))
     for table in _TABLES
@@ -168,6 +189,16 @@ class RunRollup:
     waiting: bool
     revisions: int
     working_seconds: float
+
+
+@dataclass(frozen=True, slots=True)
+class PublicationAttempt:
+    """One retry of a completed run's publication (``msa publish``)."""
+
+    attempt: int
+    recorded_at: datetime
+    principal: str
+    publication: Publication
 
 
 @dataclass(frozen=True, slots=True)
@@ -382,6 +413,38 @@ class SqlJournal(ABC):
             divergences.append(str(exc))
         return Verification(len(events), len(snapshots), tuple(divergences))
 
+    def record_publication(self, run_id: RunId, *, by: str, publication: Publication) -> int:
+        """Append one retry of ``run_id``'s publication; returns its attempt number."""
+        with self._transaction():
+            self._head(run_id)  # raises UnknownRun
+            (last,) = self._run(
+                "SELECT COALESCE(MAX(attempt), 0) FROM publications WHERE run_id = ?", (run_id,)
+            ).fetchone()
+            attempt = int(last) + 1
+            self._run(
+                "INSERT INTO publications (run_id, attempt, recorded_at, principal, publication) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (run_id, attempt, _now(), by, publication.model_dump_json()),
+            )
+        return attempt
+
+    def publications(self, run_id: RunId) -> list[PublicationAttempt]:
+        """Every retry of ``run_id``'s publication, oldest first."""
+        rows = self._run(
+            "SELECT attempt, recorded_at, principal, publication FROM publications "
+            "WHERE run_id = ? ORDER BY attempt",
+            (run_id,),
+        ).fetchall()
+        return [
+            PublicationAttempt(
+                attempt=int(attempt),
+                recorded_at=datetime.fromisoformat(at),
+                principal=principal,
+                publication=Publication.model_validate_json(payload),
+            )
+            for attempt, at, principal, payload in rows
+        ]
+
     def rollups(self) -> list[RunRollup]:
         """Every run's rollups: one query, and no state is loaded (ADR-023)."""
         columns = ", ".join(name for name, _ in _ROLLUPS)
@@ -456,7 +519,7 @@ class SqliteJournal(SqlJournal):
         (version,) = self._db.execute("PRAGMA user_version").fetchone()
         if version == SCHEMA_VERSION:
             return
-        if version not in {0, 1}:
+        if version not in {0, 1, 2}:
             raise JournalCorrupt(
                 f"journal schema v{version} is not supported (this msa uses v{SCHEMA_VERSION})"
             )
@@ -465,10 +528,12 @@ class SqliteJournal(SqlJournal):
             if version == 0:
                 for statement in _SCHEMA:
                     self._db.execute(f"{statement} WITHOUT ROWID")
-            else:  # v1 -> v2: the rollup columns, filled from every run's state
+            if version == 1:  # v1 -> v2: the rollup columns, filled from every run's state
                 for name, kind in _ROLLUPS:
                     self._db.execute(f"ALTER TABLE runs ADD COLUMN {name} {kind}")
                 self._backfill_rollups()
+            if version in {1, 2}:  # v2 -> v3: the publication retries
+                self._db.execute(f"{_if_not_exists(_PUBLICATIONS)} WITHOUT ROWID")
             self._db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
 
@@ -527,10 +592,12 @@ class PostgresJournal(SqlJournal):
                 for statement in _SCHEMA:
                     self._db.execute(statement)
                 self._db.execute("INSERT INTO msa_schema (version) VALUES (%s)", (SCHEMA_VERSION,))
-            elif row[0] == 1:  # v1 -> v2: the rollup columns, filled from every run's state
-                for name, kind in _ROLLUPS:
-                    self._db.execute(f"ALTER TABLE runs ADD COLUMN {name} {kind}")
-                self._backfill_rollups()
+            elif row[0] in {1, 2}:
+                if row[0] == 1:  # v1 -> v2: the rollup columns, filled from every run's state
+                    for name, kind in _ROLLUPS:
+                        self._db.execute(f"ALTER TABLE runs ADD COLUMN {name} {kind}")
+                    self._backfill_rollups()
+                self._db.execute(_if_not_exists(_PUBLICATIONS))  # v2 -> v3
                 self._db.execute("UPDATE msa_schema SET version = %s", (SCHEMA_VERSION,))
             elif row[0] != SCHEMA_VERSION:
                 raise JournalCorrupt(

@@ -66,6 +66,7 @@ from pathlib import Path
 from typing import Any
 
 from msa import cli
+from msa.cli import common
 from msa.config import MsaConfig
 from msa.llm import fake
 from msa.llm.accounting import estimate_input_tokens
@@ -396,7 +397,7 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(f"--plant must be one of {', '.join(PLANTS)}, not {plant!r}")
     if args[:1] == ["--"]:
         args = args[1:]
-    real = cli._client
+    real = common._client
     task = task_of(args)
 
     def seeded(settings: MsaConfig, environment: LiveEnvironment) -> MessagesClient:
@@ -408,7 +409,7 @@ def main(argv: list[str] | None = None) -> None:
             return Disputing(Seeded(real(settings, environment), seed(task)))
         return Seeded(real(settings, environment), seed(task))
 
-    cli._client = seeded
+    common._client = seeded
     sys.argv = ["msa", *args]
     cli.main()
 

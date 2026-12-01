@@ -11,6 +11,7 @@ import pytest
 from typer.testing import CliRunner, Result
 
 from msa import cli
+from msa.cli import common
 from msa.config import MsaConfig
 from msa.llm import fake
 from msa.llm.anthropic_client import AnthropicMessages
@@ -35,7 +36,7 @@ def stub_live(monkeypatch: pytest.MonkeyPatch, client: fake.ScriptedClient) -> N
     def live(_: MsaConfig) -> fake.ScriptedClient:
         return client
 
-    monkeypatch.setattr(cli, "_live_client", live)
+    monkeypatch.setattr(common, "_live_client", live)
 
 
 def recorded(tmp_path: Path) -> Path:
@@ -69,7 +70,7 @@ def test_recording_writes_a_cassette_that_replays_offline(
     def unreachable(_: MsaConfig) -> fake.ScriptedClient:
         raise AssertionError("replay must not build a live client")
 
-    monkeypatch.setattr(cli, "_live_client", unreachable)
+    monkeypatch.setattr(common, "_live_client", unreachable)
     replay = msa("llm", "ping", "--replay", str(cassette))
     assert replay.exit_code == 0, replay.output
     assert f"(replayed from {cassette})" in replay.output
@@ -138,7 +139,7 @@ def test_a_corrupt_cassette_is_reported(tmp_path: Path) -> None:
 
 
 def test_the_live_client_is_built_from_the_settings() -> None:
-    live = cli._live_client(config())  # the seam the other tests stub
+    live = common._live_client(config())  # the seam the other tests stub
     try:
         assert isinstance(live, AnthropicMessages)
     finally:

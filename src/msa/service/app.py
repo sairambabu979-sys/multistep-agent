@@ -41,7 +41,7 @@ from msa.llm.anthropic_client import AnthropicMessages
 from msa.llm.store import SqliteResponseStore
 from msa.observability import tracing
 from msa.observability.report import timeline
-from msa.runtime import control, live
+from msa.runtime import control, live, republish
 from msa.runtime.artifacts import RunFiles, digest_of
 from msa.runtime.clock import Clock, LogicalClock, SystemClock
 from msa.runtime.intake import secrets_in_task
@@ -236,6 +236,22 @@ def summary(svc: Service, run_id: RunId, opened: SqlJournal) -> dict[str, Any]:
         "driver_error": svc.runner.errors.get(run_id),
         "question": svc.files(run_id).read("question.md") if asking else None,
         "state": state.model_dump(mode="json"),
+        # The release's publication as it now stands: its latest retry (msa publish), else
+        # its own (ADR-024). state.publication stays what the run itself recorded.
+        "publication": (
+            current.model_dump(mode="json")
+            if (current := republish.latest(opened, state)) is not None
+            else None
+        ),
+        "publication_attempts": [
+            {
+                "attempt": a.attempt,
+                "at": a.recorded_at.isoformat(),
+                "by": a.principal,
+                "publication": a.publication.model_dump(mode="json"),
+            }
+            for a in opened.publications(run_id)
+        ],
     }
 
 
@@ -611,6 +627,45 @@ async def approve(
         ),
         drive=True,
     )
+
+
+@router.post("/runs/{run_id}/publish")
+async def publish_again(run_id: RunPath, who: Approver, svc: Svc) -> dict[str, Any]:
+    """Publish an approved, completed run's release again, as its approval asked (ADR-024):
+    for a push or pull request that failed. Nothing runs once the latest attempt succeeded."""
+    rid = RunId(run_id)
+    config = svc.settings.config
+    try:
+        with svc.journal() as opened:
+            # The run's own reason first: no settings could publish a simulated run.
+            environment = republish.live_environment(opened, rid)
+            state = opened.load(rid)
+            if why := republish.problem(state):
+                raise republish.CannotPublish(why)
+            if config is None:
+                raise ValueError("publishing needs msa.toml: [publish] lives there")
+            done = await republish.republish(
+                opened,
+                state,
+                config,
+                files=svc.files(rid),
+                repo=Path(environment.repo),
+                by=who.name,
+            )
+            after = summary(svc, rid, opened)
+    except UnknownRun as exc:
+        status, detail = 404, str(exc)
+    except ValueError as exc:  # CannotPublish (not live, no approved release), no msa.toml
+        status, detail = 422, str(exc).splitlines()[0]
+    else:
+        svc.audit.record(Entry(who.name, who.role.name.lower(), "publish", run_id, 200))
+        return {
+            "run": after,
+            "publication": done.publication.model_dump(mode="json"),
+            "attempted": done.attempted,
+        }
+    svc.audit.record(Entry(who.name, who.role.name.lower(), "publish", run_id, status, detail))
+    raise HTTPException(status, detail)
 
 
 @router.post("/runs/{run_id}/reject")

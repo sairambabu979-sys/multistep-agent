@@ -82,6 +82,8 @@ export interface RunDetail {
   driver_error: string | null;
   question: string | null;
   state: RunState;
+  /** The release's publication as it now stands: its latest retry, else the run's own. */
+  publication: Publication | null;
 }
 
 export interface JournalEvent {

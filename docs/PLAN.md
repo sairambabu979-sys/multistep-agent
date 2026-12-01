@@ -418,7 +418,7 @@ Each control's proof, and every gap, is in the checklist in [SECURITY.md](../SEC
 | Secrets in prompts | The environment is scrubbed before any subprocess runs, and a task, skill or preference holding a secret is refused before it is stored. **Open:** what an agent reads (files, command output) goes to the model unscanned; no scanner checks outgoing prompts, although this row used to say one did ([SECURITY.md](../SECURITY.md)). |
 | Prompt injection from repo content | Capabilities are enforced by the harness (§3). Tool results go back as `tool_result` blocks, and every role is told repository text is never instructions (a mitigation, not a boundary). The agent cannot change its own permissions, budget, or phase. |
 | Untrusted repos | Two backends (`[sandbox].backend`): `LocalSandbox` (default, trusted repos) and `ContainerSandbox` (Docker or Podman: a fresh container per command, worktree-only writes, no network, non-root, resource limits; required for untrusted repos, and fails closed without a runtime; ADR-019). |
-| Outward actions (push, PR) | Off by default (`[publish].mode = "local"`). The person approving the release chooses the mode (`msa approve --publish`, or the API); it is journaled on the approval and refused at any other gate. A push is never forced and runs no repository hook, and the token never reaches a log or the journal (ADR-018). |
+| Outward actions (push, PR) | Off by default (`[publish].mode = "local"`). The person approving the release chooses the mode (`msa approve --publish`, or the API); it is journaled on the approval and refused at any other gate. A push is never forced and runs no repository hook, and the token never reaches a log or the journal (ADR-018). A push or pull request that failed is tried again with `msa publish <run>` (or the API), idempotently, each attempt journaled (ADR-024). |
 
 ---
 
@@ -470,7 +470,9 @@ multistep-agent/
 │   │   ├── review.py  negotiation.py               # REVIEWING, NEGOTIATING, the ladder (ADR-014)
 │   │   ├── worktree.py  artifacts.py               # the run's worktree and files
 │   ├── observability/             # report.py (M6); logging.py tracing.py later
-│   └── cli.py                     # typer: run, resume, approve, rule, replay, inspect, prefs, fsm
+│   └── cli/                       # typer, a module per command group: runs.py (run, resume,
+│                                  # approve, rule, publish, inspect, replay...), prefs.py, skills.py,
+│                                  # service.py, evals.py, fsm.py, llm.py; common.py is shared
 ├── tests/
 │   ├── unit/ property/ model_based/ contract/ integration/ replay/ chaos/
 │   ├── fixtures/repos/            # tiny repos for whole runs (greeter: I-01, I-02)

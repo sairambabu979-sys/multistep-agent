@@ -265,6 +265,14 @@ The push uses your git credentials. The pull request uses `gh` if it is logged i
 otherwise the GitHub API with the token in `$GITHUB_TOKEN` (`[publish].token_env`); the
 token is never written anywhere. A push or pull request that fails is recorded in the run
 (`msa inspect <run>`, the API, the workbench's run view) and the release stays committed.
+Once the cause is fixed, publish it again, as it was approved
+([ADR-024](docs/adr/024-publishing-again.md)):
+
+```bash
+uv run msa publish <run>
+```
+
+It does nothing once an attempt has succeeded, and each attempt is journaled with who asked.
 
 ```bash
 uv run msa approve <run> --reject "rename the flag to --debug"
@@ -301,7 +309,7 @@ Every answer is recorded with who gave it (`--by`, your login by default).
 workbench and any other client ([`src/msa/service`](src/msa/service)). Every request but
 `/api/health` needs a bearer token, and each route needs a role: **viewer** reads,
 **operator** starts, pauses, resumes, cancels and unblocks, **approver** approves, sends
-back, rules and aborts, **admin** reads the audit log. A token names one person, who is
+back, rules, aborts and publishes again, **admin** reads the audit log. A token names one person, who is
 recorded on every event the API journals for them; a token cannot belong to an agent.
 
 ```bash

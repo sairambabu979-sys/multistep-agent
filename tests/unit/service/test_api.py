@@ -508,6 +508,20 @@ def test_the_default_factory_drives_a_simulated_run_to_completion(
         assert "access-control-allow-origin" not in other.headers
 
 
+def test_publishing_again_is_for_approvers_and_refuses_a_run_with_no_release(
+    api: TestClient, tokens: dict[str, str]
+) -> None:
+    start(api, tokens["operator"], "p1")
+    viewer = api.post("/api/runs/p1/publish", headers=auth(tokens["viewer"]))
+    assert viewer.status_code == 403
+    refused = api.post("/api/runs/p1/publish", headers=auth(tokens["approver"]))
+    assert refused.status_code == 422
+    assert refused.json()["detail"] == "run p1 is not a live run: it has no repository to publish"
+    view = api.get("/api/runs/p1", headers=auth(tokens["viewer"])).json()
+    assert view["publication_attempts"] == []
+    assert view["publication"] == view["state"]["publication"]
+
+
 def test_metrics_read_the_runs_table_and_load_no_run(
     api: TestClient, tokens: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:

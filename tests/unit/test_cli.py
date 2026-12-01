@@ -9,6 +9,7 @@ import pytest
 from typer.testing import CliRunner, Result
 
 from msa import __version__, cli
+from msa.cli import fsm
 from msa.config import json_schema
 from msa.core import start
 from msa.core.graph import render_markdown
@@ -36,7 +37,7 @@ def test_fsm_check_passes_for_the_production_table() -> None:
 
 
 def test_fsm_check_fails_with_reasons_for_a_broken_table(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(cli, "TABLE", TransitionTable(()))
+    monkeypatch.setattr(fsm, "TABLE", TransitionTable(()))
     result = runner.invoke(cli.app, ["fsm", "check"])
     assert result.exit_code == 1
     assert "error: PLANNING is unreachable from CREATED" in result.output
@@ -223,6 +224,14 @@ def test_run_refuses_unusable_arguments(db: str, arguments: list[str], message: 
     assert message in result.output
 
 
+def test_publish_refuses_an_unknown_run_and_one_that_is_not_live(db: str) -> None:
+    assert "no run nope" in msa("publish", "nope", "--db", db, "--by", "ada").output
+    msa("simulate", "--profile", "happy", "--run-id", "r1", "-q", "--db", db)
+    refused = msa("publish", "r1", "--db", db, "--by", "ada")
+    assert refused.exit_code == 1
+    assert "is not a live run: it has no repository to publish" in refused.output
+
+
 def test_run_refuses_a_task_holding_a_secret_before_journaling_it(db: str) -> None:
     key = "AKIA" + "Q3EGX7PLMR2TBN5W"  # built here so this file holds no key
     result = msa("run", "--task", f"deploy with key {key}", "--db", db)
@@ -249,7 +258,7 @@ def test_ctrl_c_leaves_the_run_resumable(db: str, monkeypatch: pytest.MonkeyPatc
         raise KeyboardInterrupt
 
     _live_run(db)
-    monkeypatch.setattr("msa.cli.asyncio.run", interrupted)
+    monkeypatch.setattr("msa.cli.common.asyncio.run", interrupted)
     result = msa("resume", "live", "-q", "--db", db)
     assert result.exit_code == 130
     assert "continue with `msa resume live`" in result.output

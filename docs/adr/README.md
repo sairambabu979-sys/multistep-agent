@@ -29,3 +29,4 @@ the old one.
 | [021](021-prompt-cache-ttl.md) | A one-hour prompt cache, configurable | Accepted |
 | [022](022-bounded-tool-results.md) | Bound what tool results add to the transcript | Accepted |
 | [023](023-metrics-rollups-and-a-streamed-run-page.md) | Metrics from rollups, and a run page driven by its stream | Accepted |
+| [024](024-publishing-again.md) | Publishing an approved release again | Accepted |
