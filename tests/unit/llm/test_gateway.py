@@ -254,6 +254,21 @@ def test_an_api_error_fails_the_invocation_and_keeps_earlier_spend() -> None:
     assert info.value.spend.usd_micros == 1_400
 
 
+def test_results_recorded_unmasked_are_masked_when_replayed() -> None:
+    """A run an older msa started, resumed: its recorded results go out in the next request."""
+    secret = "ghp_" + "a1B2" * 9
+    turn = tool_turn(fake.tool_use("a", "read_file", {"path": "x"}))
+    store = MemoryResponseStore()
+    with pytest.raises(InvocationFailed):
+        run(fake.ScriptedClient(turn, LlmError("overloaded", "busy", status=529)), store=store)
+    old = {"type": "tool_result", "tool_use_id": "a", "content": secret}
+    store.put_results("run-1:9:0", 0, [old])
+    client = fake.ScriptedClient(fake.answer(VERDICT))
+    run(client, store=store)
+    assert secret not in str(client.requests)
+    assert "[redacted secret: github token]" in str(client.requests)
+
+
 def test_thinking_the_served_model_could_not_read_is_counted_per_turn() -> None:
     dropped = {"type": "thinking_dropped", "path": "messages.1.content.0"}
     turn = fake.answer(VERDICT)

@@ -418,8 +418,8 @@ class _Run[O: BaseModel]:
         store, key = self.gateway.store, self.inv.idempotency_key
         if replayed and store is not None:
             recorded = store.get_results(key, index)
-            if recorded is not None:
-                return recorded
+            if recorded is not None:  # masked again: an older msa recorded them as read
+                return [{**block, "content": mask(block["content"])} for block in recorded]
         results = await self._call_tools(content)
         if store is not None:
             store.put_results(key, index, results)  # durable before the next request
