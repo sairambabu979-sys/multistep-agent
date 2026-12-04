@@ -64,7 +64,9 @@ _TABLES = (
     environment TEXT NOT NULL,           -- JSON: how to rebuild executors on resume
     head_seq    INTEGER NOT NULL,
     phase       TEXT NOT NULL,
-    outcome     TEXT,                    -- JSON, NULL while the run is live
+    -- outcome: JSON, NULL while the run is live. No comment after it: SQLite cannot then
+    -- drop the columns that follow (the test of the v1 migration does).
+    outcome     TEXT,
     {rollups}
 )""",
     """CREATE TABLE events (

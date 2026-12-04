@@ -370,9 +370,11 @@ class ContainerSandbox(LocalSandbox):
       asks for in the run directory; no other absolute path in an argv is mounted. Paths
       the model passes are always relative to the worktree, so it can name no other
       directory.
-    - The repository's git metadata (``.git``, or a linked worktree's common directory) is
-      mounted read-only at its own path, so a test that runs git works, and cannot change a
-      ref, an object or the index.
+    - The repository's git metadata (``.git``, and for a linked worktree the common
+      directory its ``.git`` file names) is mounted read-only at its own path, so a test
+      that runs git works, and cannot change a ref, an object or the index. The ``.git``
+      file itself is read-only too: rewritten, it would point the harness's own git, on
+      this machine, at a configuration the repository's code wrote.
     - ``--network none``: no host is reachable, whatever the program does.
     - A non-root user (yours, so files it writes stay yours; ``nobody`` if you are root),
       every capability dropped, no new privileges.
@@ -482,9 +484,9 @@ OUTPUT_OPTIONS = frozenset({"--junitxml"})
 
 
 def git_metadata(root: Path) -> list[Path]:
-    """The git directories ``root`` needs to run git: its ``.git`` directory, or, for a
-    linked worktree (``.git`` is a file), the repository's common directory and the
-    worktree's own, when that lies outside it. Empty when ``root`` is not in git."""
+    """What of git ``root`` needs, all to be mounted read-only: its ``.git`` directory, or,
+    for a linked worktree (``.git`` is a file), that file, the repository's common directory
+    and the worktree's own, when that lies outside it. Empty when ``root`` is not in git."""
     dot = root / ".git"
     if dot.is_dir():
         return [dot]
@@ -498,7 +500,7 @@ def git_metadata(root: Path) -> list[Path]:
     common = gitdir
     if common_file.is_file():
         common = (gitdir / common_file.read_text(encoding="utf-8").strip()).resolve()
-    return [common] if gitdir.is_relative_to(common) else [common, gitdir]
+    return [dot, common] if gitdir.is_relative_to(common) else [dot, common, gitdir]
 
 
 def _mountable(path: str) -> str:

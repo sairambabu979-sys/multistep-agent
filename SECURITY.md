@@ -48,6 +48,7 @@ accepted.
 | Agent commands and the integration suite run with no network (`unshare -rn`) where the kernel allows. With `isolate_network = "always"`, a machine that cannot is refused. CI requires it. | `tests/unit/tools/test_sandbox.py::test_an_agent_command_has_no_network_at_all`, `tests/unit/runtime/test_stages.py::test_an_isolated_suite_cannot_reach_the_network`, `tests/unit/runtime/test_stages.py::test_isolation_required_but_unavailable_blocks` |
 | The container backend: one fresh container per command. Only the worktree is writable. No network, a non-root user, no capabilities, CPU, memory and process limits. End to end, the definition-of-done run passes every gate with each repository command in a container (CI). | `tests/integration/test_demo.py::test_the_definition_of_done_run`, `tests/unit/tools/test_container_sandbox.py::test_a_command_runs_locked_down`, `tests/unit/tools/test_container_sandbox.py::test_a_container_can_write_the_worktree_and_nothing_else`, `tests/unit/tools/test_container_sandbox.py::test_a_container_has_no_network`, `tests/unit/tools/test_container_sandbox.py::test_a_container_past_its_memory_limit_is_killed` |
 | The container backend fails closed. With no usable runtime, a run refuses to start, and nothing falls back to running locally. | `tests/unit/tools/test_container_sandbox.py::test_no_runtime_installed_is_a_clear_refusal`, `tests/unit/tools/test_container_sandbox.py::test_a_live_run_refuses_to_start_without_a_runtime` |
+| Code in a container cannot rewrite the worktree's `.git` file, which would make the harness's own git, on this machine, run a command from a configuration that code wrote. | `tests/unit/tools/test_container_sandbox.py::test_a_container_cannot_repoint_a_worktrees_git_file`, `tests/unit/tools/test_container_sandbox.py::test_a_linked_worktree_mounts_the_repositorys_common_git_directory` |
 
 ### Secrets
 
@@ -57,7 +58,8 @@ accepted.
 | Skills and preferences holding a secret are refused. | `tests/unit/skills/test_registry.py::test_a_skill_holding_a_secret_is_refused_without_repeating_it`, `tests/unit/test_cli_skills.py::test_prefs_add_refuses_a_secret` |
 | A secret anywhere in the change fails the security review, and blocks the release again, without leaking it into the report. | `tests/unit/runtime/test_stages.py::test_a_secret_and_an_eval_fail_the_security_review_without_leaking`, `tests/unit/runtime/test_stages.py::test_a_secret_in_the_patch_is_never_released` |
 | The model key is held only by the CI step that spends. | `tests/unit/test_eval_workflow.py::test_only_the_spending_step_holds_the_model_key`, `tests/unit/test_live_run_workflow.py::test_the_release_never_holds_the_model_key` |
-| **Open:** what an agent reads (repository files, command output) goes to the model unscanned. A secret committed to the repository can reach the model provider. PLAN §8 used to say a scanner checked outgoing prompts; none does. **Would close it:** scanning each request's tool results with `msa.secrets` before it is sent, and refusing or redacting. | none |
+| Every prompt and tool result is masked before it is sent or stored: each secret `msa.secrets` recognises is replaced by a marker. | `tests/unit/llm/test_gateway.py::test_no_secret_reaches_the_model_in_the_prompt_or_a_tool_result`, `tests/unit/test_secrets.py::test_masking_removes_every_secret_and_keeps_the_lines` |
+| **Accepted:** a secret in a format the rules do not know (an unquoted value in a committed `.env`, an unfamiliar provider's key) still reaches the model provider. The rules favour precision. Do not point msa at a repository holding such secrets. | none |
 
 ### Prompt injection and authority
 
@@ -106,7 +108,7 @@ accepted.
 |---|---|
 | Every locked Python dependency is audited in CI (`make audit`, the `audit` job), and so are the workbench's production npm dependencies (`npm audit`, the `web` job). | CI: `.github/workflows/ci.yml` |
 | Every workflow runs with `contents: read`. | CI: the `permissions` block of each workflow |
-| **Open:** GitHub Actions are pinned to major-version tags (`actions/checkout@v5`), not commit SHAs. A compromised tag would run in CI, though only with read access, and the spending workflows hold the model key. **Would close it:** pinning every `uses:` to a full commit SHA, with Dependabot keeping them current. | none |
+| Every GitHub Action is pinned to a full commit SHA, and Dependabot proposes the updates. | `tests/unit/test_security_checklist.py::test_every_action_is_pinned_to_a_commit` |
 
 ## Beyond this code
 

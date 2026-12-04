@@ -37,3 +37,13 @@ def test_every_row_without_a_test_is_labelled_a_gap_or_an_accepted_risk() -> Non
     ]  # fmt: skip
     unlabelled = [row for row in untested if not re.search(r"\*\*(Open|Accepted):\*\*", row)]
     assert unlabelled == []
+
+
+def test_every_action_is_pinned_to_a_commit() -> None:
+    unpinned = [
+        f"{workflow.name}: {used}"
+        for workflow in sorted((ROOT / ".github" / "workflows").glob("*.yml"))
+        for used in re.findall(r"uses:\s*(\S+)", workflow.read_text(encoding="utf-8"))
+        if not used.startswith("./") and not re.search(r"@[0-9a-f]{40}$", used)
+    ]
+    assert unpinned == []

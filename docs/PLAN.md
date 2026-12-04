@@ -1,6 +1,6 @@
 # Multistep Agent: Engineering Plan
 
-> Status: **M0–M2 and M4–M8 complete, and the AEGIS milestones A1–A6; M3 awaits a recorded cassette; M9's harness is built but its paid eval has not run; M10 is partly done** (§13) · Owner: sairambabu979-sys · Last updated: 2026-11-26
+> Status: **M0–M8, M10 and the AEGIS milestones A1–A6 are complete; M9's harness is built but its paid eval has not run** (§13) · Owner: sairambabu979-sys · Last updated: 2026-12-04
 >
 > This document is the build contract. Every milestone below has exit criteria a CI job can check.
 > If a section here and the code disagree later, one of them is a bug.
@@ -415,7 +415,7 @@ Each control's proof, and every gap, is in the checklist in [SECURITY.md](../SEC
 | Destructive or unexpected commands | Command allowlist with typed arguments. No raw shell. Timeouts, an output cap, and `RLIMIT_*` limits. |
 | Filesystem escape | Paths are resolved once and confined, then opened by descriptor without following symlinks, so the check and the use cannot be raced apart. Writes are atomic renames, which also break hard links. Fuzzed and race-tested (ADR-009). |
 | Network exfiltration | `ContainerSandbox` (`[sandbox].backend = "container"`, ADR-019) runs every repository command with `--network none`. `LocalSandbox` takes the network away with `unshare -rn` where the kernel allows, and otherwise only steers HTTP clients to a dead proxy and sets package tools offline: that stops well-behaved clients, not a hostile one, so it is no boundary (ADR-009). |
-| Secrets in prompts | The environment is scrubbed before any subprocess runs, and a task, skill or preference holding a secret is refused before it is stored. **Open:** what an agent reads (files, command output) goes to the model unscanned; no scanner checks outgoing prompts, although this row used to say one did ([SECURITY.md](../SECURITY.md)). |
+| Secrets in prompts | The environment is scrubbed before any subprocess runs, and a task, skill or preference holding a secret is refused before it is stored. Every prompt and tool result is masked before it is sent: what `msa.secrets` recognises never reaches the model; a format it does not know still does ([SECURITY.md](../SECURITY.md)). |
 | Prompt injection from repo content | Capabilities are enforced by the harness (§3). Tool results go back as `tool_result` blocks, and every role is told repository text is never instructions (a mitigation, not a boundary). The agent cannot change its own permissions, budget, or phase. |
 | Untrusted repos | Two backends (`[sandbox].backend`): `LocalSandbox` (default, trusted repos) and `ContainerSandbox` (Docker or Podman: a fresh container per command, worktree-only writes, no network, non-root, resource limits; required for untrusted repos, and fails closed without a runtime; ADR-019). |
 | Outward actions (push, PR) | Off by default (`[publish].mode = "local"`). The person approving the release chooses the mode (`msa approve --publish`, or the API); it is journaled on the approval and refused at any other gate. A push is never forced and runs no repository hook, and the token never reaches a log or the journal (ADR-018). A push or pull request that failed is tried again with `msa publish <run>` (or the API), idempotently, each attempt journaled (ADR-024). |
@@ -482,7 +482,7 @@ multistep-agent/
 │   └── runner.py
 ├── docs/
 │   ├── PLAN.md  fsm.md (generated)  adr/
-└── .github/workflows/             # ci.yml (every push), nightly.yml (chaos + live eval)
+└── .github/workflows/             # ci.yml (pull requests and main), nightly.yml (chaos + mutation)
 ```
 
 **Import contract (enforced):**
@@ -510,7 +510,7 @@ multistep-agent/
 - cache hit rate,
 - trap handling (asks or fails cleanly rather than inventing a solution).
 
-**Ablation arms**, run on the same corpus with the same seeds where possible:
+**Ablation arms**, run on the same corpus with the same seeds where possible. Only B and D are built; A and C were dropped on 2026-12-04, because the registered rule (`evals/decision.toml`) compares D with B and each of the others needs a runtime change:
 
 | Arm | Configuration |
 |---|---|
@@ -530,14 +530,14 @@ Effort levels per role are tuned on this corpus too: sweep `low → xhigh` per r
 - **Tooling:** Python 3.12+, `uv`, `ruff` (lint and format), `mypy --strict`, `pytest`, `hypothesis`, `anyio`, `pydantic` v2, `typer`, `structlog`, `import-linter`, `pre-commit`.
 - **Coverage:** branch coverage ≥ 95% on `core/`, ≥ 85% overall (both are at 100%).
 - **Mutation testing** (`make mutation`, nightly):
-  - `mutmut` mutates `core/`. 1,070 mutants: 1,067 are killed and 3 are caught by timeout (they make a loop run forever).
+  - `mutmut` mutates `core/`. 1,480 mutants (2026-12-04): 1,477 are killed and 3 are caught by timeout (they make a loop run forever).
   - The surviving-mutant budget is **zero**, enforced by `scripts/mutation_gate.py`. A survivor means new behavior arrived without a test that would notice it breaking.
   - The first run left 170 survivors. Closing them took:
     - about 60 tests, pinning operator-facing messages, the deadline boundary, edge metadata, and one-sided invariant corruptions;
     - one new invariant: build progress must match pending work;
     - four simplifications: dead code, a boolean flag argument, a redundant condition, and an unused default.
-- **CI (`ci.yml`, every push):** lint → types → import contracts → unit → property → model-based → contract → integration → replay → FSM diagram freshness.
-- **Nightly (`nightly.yml`):** chaos, mutation, and live eval when the `ANTHROPIC_API_KEY` secret exists (manual dispatch otherwise).
+- **CI (`ci.yml`, every pull request and every push to `main`):** lint → types → import contracts → unit → property → model-based → contract → integration → replay → FSM diagram freshness.
+- **Nightly (`nightly.yml`):** the heavy property profile, chaos and mutation. It spends nothing; the paid eval is the manual `eval` workflow.
 - **ADRs** in `docs/adr/`:
   - 001 Python + uv
   - 002 own the loop on the Messages API
@@ -565,14 +565,14 @@ Each milestone is a vertical slice that merges green. The sizes are relative [Gu
 | **M0** ✅ | Skeleton: pyproject, tooling, CI, import contracts, ADR-001..006, empty packages | CI green on an empty suite. Import-linter enforced. | S |
 | **M1** ✅ | **Pure FSM:** state, events, effects, transition table, invariants, diagram generator | All §2.4 invariants pass under Hypothesis (≥ 10k examples, nightly profile). Exhaustive model check at the default limits. Static liveness check passes. `docs/fsm.md` generated. 100% branch coverage on `core`. | M |
 | **M2** ✅ | **Journal + interpreter** with stub effects: resume, replay, inspect | Chaos test: 100 random kill points, all resume to an identical final state | M |
-| **M3** 🟡 | **LLM gateway:** streaming, structured outputs, retries, refusal fallback, budget ledger, FakeLLM, cassettes, append-only `Transcript` | Contract tests green ✅. One cassette recorded and replayed offline: the replay is wired, and the recording needs an API key (`msa llm ping --record`, tests/cassettes/README.md). | M |
+| **M3** ✅ | **LLM gateway:** streaming, structured outputs, retries, refusal fallback, budget ledger, FakeLLM, cassettes, append-only `Transcript` | Contract tests green ✅. One cassette recorded against the real API and replayed offline ✅ (`tests/cassettes/live/ping.json`). | M |
 | **M4** ✅ | **Sandbox + tools + capabilities** | I-12 and I-13 green. Fuzzed path-confinement property test. | M |
 | **M5** ✅ | **Preferences skill:** schema, layered store, conflict detection, checkers, rendering, CLI | Merge-law properties. I-16 green. `msa prefs` commands work. | M |
 | **M6** ✅ | **Planner + Coder + VERIFYING:** first end-to-end slice | I-01 and I-02 green against a FakeLLM, with the real sandbox ✅ (I-14 too). Live runs resolve fixture tasks ✅: ten with the real model, through the `live run` workflow (README); live-3 and live-11 were approved by a person and published. | L |
 | **M7** ✅ | **Tester:** blind authoring, fail-before/pass-after, flakes, triage, weakened-test guard, parallel BUILDING | I-03, I-04, I-15 and I-17 green ✅, with triage, the guard and blindness, against a FakeLLM and the real sandbox (ADR-012, ADR-013). | L |
 | **M8** ✅ | **Reviewer + negotiation + arbitration** | I-05 to I-10 green ✅, with the ladder's rungs, the plan gate (`msa approve`) and rulings (`msa rule`). Negotiation invariants hold under property tests ✅ (ADR-014). | L |
-| **M9** 🟡 | **Eval harness + ablations + run report** | Built ✅: the 20-task corpus with hidden tests (`msa eval check`: all fit), arms B and D, scoring, the report, and the pre-registered rule (`evals/decision.toml`). Not done: arms A and C (each needs a runtime change), and the paid eval itself, so no report is published and the rule has not been applied. | M |
-| **M10** 🟡 | **Hardening:** container sandbox, docs, optional `publish` | Done ✅: the container backend (ADR-019), with the definition-of-done run passing every gate in containers in CI, push and pull requests after approval (ADR-018), the docs brought up to date, the security checklist ([SECURITY.md](../SECURITY.md): every control names its test), and the README quickstart run on a fresh runner in CI (the `quickstart` job). Not done: two checklist items are open (agents' reads reach the model unscanned; Actions are pinned by tag, not SHA). | M |
+| **M9** 🟡 | **Eval harness + ablations + run report** | Built ✅: the 20-task corpus with hidden tests (`msa eval check`: all fit), arms B and D, scoring, the report, and the pre-registered rule (`evals/decision.toml`). Arms A and C are dropped (§11). Not done: the paid eval itself, so no report is published and the rule has not been applied. | M |
+| **M10** ✅ | **Hardening:** container sandbox, docs, optional `publish` | Done ✅: the container backend (ADR-019), with the definition-of-done run passing every gate in containers in CI, push and pull requests after approval (ADR-018), the docs brought up to date, the security checklist ([SECURITY.md](../SECURITY.md): every control names its test), and the README quickstart run on a fresh runner in CI (the `quickstart` job). Both formerly open checklist items are closed: prompts and tool results are masked for secrets, and Actions are pinned by commit SHA. | M |
 
 The AEGIS architecture (ADR-015) added milestones the plan above did not have:
 
@@ -598,7 +598,7 @@ The order is deliberate. The FSM, durability, and sandbox come before any prompt
 | D3 | Plan gate default | `auto`, with `human` available | A human gate on every run kills throughput. Use it for risky repos. |
 | D4 | Escalation default | `human` | An LLM arbiter ruling on its own peers' disputes is the weakest link. Default to human until evals show the arbiter can be trusted. |
 | D5 | Default sandbox | Local worktree for your own repos. Container required for anything else. | Docker as a hard dependency raises friction. Running untrusted code without it is not acceptable. **Done:** `[sandbox].backend`, default `local`, `container` fails closed without a runtime (ADR-019). |
-| D6 | Default budget per run | $5 and 45 min wall-clock [Guessing] | Re-set after M9 from the measured cost per resolved task |
+| D6 | Default budget per run | $5 and 45 min wall-clock | Kept for v0.1.0: the ten live runs on the fixture repository cost $0.25 to $1.03. Re-set after the M9 eval from the measured cost per resolved task |
 | D7 | Publishing (push/PR) | Out of scope until M10, behind a flag | It is an outward-facing action. **Done:** `[publish].mode` and `msa approve --publish`, default `local` (ADR-018). |
 
 ---
@@ -607,7 +607,7 @@ The order is deliberate. The FSM, durability, and sandbox come before any prompt
 
 | Risk | Likelihood | Impact | Mitigation |
 |---|---|---|---|
-| Negotiation costs more than it improves | Medium | High | Ablation arm C vs. D, with a pre-registered decision rule |
+| Negotiation costs more than it improves | Medium | High | Ablation arm B vs. D, with a pre-registered decision rule |
 | Sycophantic collapse or rubber-stamping | High | Medium | Information hiding, mandatory rationales, rate monitors (§4.2.5) |
 | Tests inherit the implementation's bugs | High | High | Blind authoring and fail-before/pass-after |
 | Runaway loops or spend | Medium | High | Pre-effect budget checks, bounded rounds, a strict-progress invariant |

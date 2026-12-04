@@ -16,6 +16,7 @@ Every request follows the current API's rules for this model family (ADR-008):
 - strict tools and a strict JSON-schema answer format;
 - a frozen system prompt and tool list, cached;
 - an append-only transcript;
+- no recognised secret in the prompt or a tool result (``msa.secrets.mask``);
 - server-side refusal fallbacks, with their echo rules.
 
 Failures carry the spend, because the money is gone whether or not an answer came back,
@@ -46,6 +47,7 @@ from msa.llm.schema import strict_schema
 from msa.llm.store import ResponseStore
 from msa.llm.transcript import Block, Message, Transcript
 from msa.observability import tracing
+from msa.secrets import mask
 
 TASK_BUDGET_MINIMUM = 20_000  # the API rejects smaller task budgets
 _KEPT_BEFORE_FALLBACK = frozenset({"text", "fallback"})
@@ -193,7 +195,7 @@ def _answer_text(content: list[Block]) -> str:
 
 
 def _result(call: Block, content: str, *, error: bool) -> Block:
-    block: Block = {"type": "tool_result", "tool_use_id": call["id"], "content": content}
+    block: Block = {"type": "tool_result", "tool_use_id": call["id"], "content": mask(content)}
     if error:
         block["is_error"] = True
     return block
@@ -243,7 +245,7 @@ class _Run[O: BaseModel]:
         self.gateway = gateway
         self.config = gateway.config
         self.inv = invocation
-        self.transcript = Transcript(invocation.prompt)
+        self.transcript = Transcript(mask(invocation.prompt))
         self.tools = {tool.name: tool for tool in invocation.tools}
         self.definitions = [t.definition() for t in sorted(invocation.tools, key=lambda t: t.name)]
         self.schema = strict_schema(invocation.output)
@@ -416,8 +418,8 @@ class _Run[O: BaseModel]:
         store, key = self.gateway.store, self.inv.idempotency_key
         if replayed and store is not None:
             recorded = store.get_results(key, index)
-            if recorded is not None:
-                return recorded
+            if recorded is not None:  # masked again: an older msa recorded them as read
+                return [{**block, "content": mask(block["content"])} for block in recorded]
         results = await self._call_tools(content)
         if store is not None:
             store.put_results(key, index, results)  # durable before the next request

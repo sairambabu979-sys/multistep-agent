@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from msa.secrets import entropy, redact, scan, scan_lines
+from msa.secrets import entropy, mask, redact, scan, scan_lines
 
 # Built at runtime so this file itself never contains a scannable credential.
 AWS = "AKIA" + "Q3EGX7PLMR2TBN5W"
@@ -83,3 +83,30 @@ def test_entropy_separates_keys_from_words() -> None:
     assert entropy("aaaa") == 0.0
     assert entropy(RANDOM) > 4.0
     assert entropy("correcthorsebattery") < 3.5
+
+
+def test_masking_removes_every_secret_and_keeps_the_lines() -> None:
+    body = "M" * 64
+    key = f"-----BEGIN RSA PRIVATE KEY-----\n{body}\n{body}\n-----END RSA PRIVATE KEY-----"
+    text = f'k = "{AWS}"\nt = {GITHUB}\npassword = "{RANDOM}"\n{key}\nafter\n'
+    masked = mask(text)
+    for secret in (AWS, GITHUB, RANDOM, body):
+        assert secret not in masked
+    assert scan(masked) == []
+    assert len(masked.splitlines()) == len(text.splitlines())
+    assert masked.splitlines()[2] == 'password = "[redacted secret: credential assignment]"'
+    assert masked.endswith("after\n")
+
+
+def test_masking_covers_a_key_cut_short_and_nothing_after_it() -> None:
+    body = "Q" * 64
+    masked = mask(f"1\t-----BEGIN PRIVATE KEY-----\n2\t{body}\nplain text\n")
+    assert body not in masked
+    assert masked.endswith("\nplain text\n")
+
+
+def test_masking_leaves_ordinary_text_alone() -> None:
+    text = 'password = "changeme-example"\nif "-----BEGIN PRIVATE KEY-----" in data:\n    pass\n'
+    assert mask(text).splitlines()[0] == text.splitlines()[0]
+    assert mask(text).endswith("    pass\n")
+    assert mask("a" * 200_000) == "a" * 200_000  # and quickly: no quadratic backtracking

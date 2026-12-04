@@ -183,6 +183,13 @@ was approved as `github:sairambabu979-sys` and published to `aegis/live-3` (comm
 The full design is in [`docs/PLAN.md`](docs/PLAN.md), decisions are in
 [`docs/adr/`](docs/adr/), and the generated state diagram is in [`docs/fsm.md`](docs/fsm.md).
 
+## Where it is meant to run
+
+In production this is a command line tool you run on your own machine, against your own
+repositories. The default local sandbox is for repositories you trust; for any other, use
+the container backend (below). `msa serve` and the workbench stay on loopback. No hosted
+deployment is provided or supported: no TLS, backups, alerting or total spend cap.
+
 ## The workflow
 
 Twenty states, every transition validated by code (`src/msa/core/transitions.py`):
@@ -560,7 +567,7 @@ uv run msa policy show
 | Crash recovery | Forked runs `SIGKILL` themselves up to three times at random boundaries. Each resumes to *exactly* the uninterrupted final state, and no journaled effect executes again. |
 | Hypothesis stateful | Random interleavings, including overspend, deadlines, cancellation, redelivered and forged events. The journal replays exactly and survives a JSON round trip. |
 | Property tests | Every run terminates and publishes exactly one outcome. Every journal prefix replays. Interpreted runs execute each effect exactly once. |
-| Mutation testing | All 1,475 mutants of the core are caught: 1,472 killed, 3 timed out by hanging (zero-survivor gate, nightly) |
+| Mutation testing | All 1,480 mutants of the core are caught: 1,477 killed, 3 timed out by hanging (zero-survivor gate, nightly) |
 | Static analysis | Reachability and liveness over the declared transition graph (`msa fsm check`) |
 | LLM request contract | Generated multi-turn scripts (parallel and sequential tools, pauses, mid-output fallbacks): every request is well-formed, the cached prefix never changes, `messages` only grows, nothing from a declined attempt is echoed |
 | SDK adapter | A mock transport serving SSE streams pins paths, headers, error classes and mid-stream failures at the locked SDK version |
@@ -645,9 +652,8 @@ uv run msa eval report .msa/evals          # the metrics, and what the rule deci
     comparison by `--max-total-usd`. `evals/decision.toml` decides between arms. An effort
     comparison is read by a person.
 - **Arms.** B is every stage, with the Reviewer as a pass-through stand-in. D is the full
-  system. A (no Tester) and C (the author must accept every finding) are refused for now:
-  A needs the unit-test stage to accept a run without acceptance tests, and C needs a
-  negotiation that cannot dispute.
+  system. PLAN §11's arms A (no Tester) and C (the author must accept every finding)
+  were dropped: the registered rule compares D with B.
 - **What report measures.**
   - Per arm: resolve rate (overall and by kind), cost per resolved task, wall clock,
     revisions, negotiation rounds, a false-blocker proxy, PLAN §4's degenerate-negotiation

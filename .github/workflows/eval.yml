@@ -8,8 +8,8 @@ name: eval
 # decision rule (evals/decision.toml, registered before the first run; the report applies
 # it) needs 54 results per arm on the 18 tasks to resolve.
 #
-# Arms: B (every stage, no Reviewer) and D (the full system). A and C are not built yet;
-# msa eval run refuses them before spending.
+# Arms: B (every stage, no Reviewer) and D (the full system). A and C were dropped (PLAN
+# §11); msa eval run refuses them before spending.
 #
 # Agent commands and the hidden tests run without network, and must: the settings say
 # isolate_network = "always" (scripts/live_run_settings.sh).
@@ -55,9 +55,9 @@ jobs:
       MAX_TOTAL_USD: ${{ inputs.max_total_usd }}
       REPEATS: ${{ inputs.repeats }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
         with:
           python-version: "3.13"
           enable-cache: true
@@ -114,7 +114,7 @@ jobs:
           .venv/bin/msa eval report "$OUT" --output "$OUT/report.md"
           cat "$OUT/report.md" >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: eval

@@ -174,10 +174,12 @@ def test_a_linked_worktree_mounts_the_repositorys_common_git_directory(tmp_path:
     git(repo, "worktree", "add", "-q", "--detach", str(worktree))
     assert (worktree / ".git").is_file()
     common = (repo / ".git").resolve()
-    assert git_metadata(worktree) == [common]  # the worktree's own gitdir lies inside it
+    pointer = worktree / ".git"
+    assert git_metadata(worktree) == [pointer, common]  # its own gitdir lies inside common
     args = ContainerSandbox(Root.at(worktree), config()).container_args(["true"], "n")
     mounts = values(args, "--mount")
     assert f"type=bind,src={common},dst={common},readonly" in mounts
+    assert f"type=bind,src={pointer},dst={pointer},readonly" in mounts
     assert mounts[0] == f"type=bind,src={worktree},dst={worktree}"  # writable, as before
 
 
@@ -407,6 +409,30 @@ def test_a_container_can_write_the_worktree_and_nothing_else(root: Root) -> None
     if os.getuid() != 0:
         assert made.stat().st_uid == os.getuid()  # yours, not root's
     assert "uid 0" not in out
+
+
+def test_a_container_cannot_repoint_a_worktrees_git_file(tmp_path: Path) -> None:
+    """The harness runs git on this machine in the worktree, so a ``.git`` file the
+    repository's code could rewrite would name a configuration whose filters run here."""
+    needs_containers()
+    work = tmp_path / "work"
+    work.mkdir()
+    (tmp_path / "gitdir").mkdir()
+    (work / ".git").write_text(f"gitdir: {tmp_path / 'gitdir'}\n")
+    out = in_container(
+        Root.at(work),
+        "import os\n"
+        "for change in (lambda: open('.git', 'w'), lambda: os.remove('.git'),\n"
+        "               lambda: os.rename('.git', 'moved')):\n"
+        "    try:\n"
+        "        change()\n"
+        "        print('CHANGED')\n"
+        "    except OSError as e:\n"
+        "        print('refused', e.errno)\n",
+    )
+    assert "CHANGED" not in out, out
+    assert out.count("refused") == 3, out
+    assert (work / ".git").read_text() == f"gitdir: {tmp_path / 'gitdir'}\n"
 
 
 def test_a_container_has_no_network(root: Root) -> None:

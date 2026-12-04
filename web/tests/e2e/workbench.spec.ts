@@ -62,7 +62,7 @@ test("an approver approves a release and the run publishes", async ({ page }) =>
     timeout: 15_000,
   });
   await page.getByRole("tab", { name: "Timeline" }).click();
-  await expect(page.getByText("release_approved")).toBeVisible();
+  await expect(page.getByText("release_approved", { exact: true })).toBeVisible(); // not the announcement
   await expect(page.getByText(/by: grace/).first()).toBeVisible();
   await page.getByRole("tab", { name: "Workflow" }).click();
   await expect(page.getByText(/Path: Created → .*Completed/)).toBeVisible();
