@@ -135,6 +135,7 @@ by [git-cliff](https://git-cliff.org). Regenerate with `make changelog`; do not 
 - README for the one-hour cache, bounded tool results and faster gates; regenerate the changelog ([`2888546`](https://github.com/sairambabu979-sys/multistep-agent/commit/2888546c0ba2f1fdc57dc62e93af182050d9e687))
 - close the security gaps and M3, drop eval arms A and C, scope production to the CLI ([`335467a`](https://github.com/sairambabu979-sys/multistep-agent/commit/335467a4fe006a92589b8767e0e911cc7e1bcd2d))
 - **changelog:** regenerate ([`65fbc72`](https://github.com/sairambabu979-sys/multistep-agent/commit/65fbc72870bc5f7a9dc710a764d05d41f3608a6a))
+- **changelog:** regenerate ([`53d0229`](https://github.com/sairambabu979-sys/multistep-agent/commit/53d0229f82be9697e591c9999b91af60d2857908))
 
 ### Tests
 
@@ -154,6 +155,7 @@ by [git-cliff](https://git-cliff.org). Regenerate with `make changelog`; do not 
 - **sandbox:** the demo image installs uv.lock's versions and hashes on a pinned base ([`20459a7`](https://github.com/sairambabu979-sys/multistep-agent/commit/20459a748e5437eb06c20834856cd9560a9a5016))
 - **ci:** the quickstart job gets nothing a pull request's tests do not ([`480782a`](https://github.com/sairambabu979-sys/multistep-agent/commit/480782a8901c623ae9b5262c8e99c397ee2cf022))
 - **llm:** record the live ping cassette ([`cc28bd4`](https://github.com/sairambabu979-sys/multistep-agent/commit/cc28bd453263d8dfdc8ceda6f8112bba56e44719))
+- **web:** match the timeline's event, not its screen-reader announcement ([`04e5cc9`](https://github.com/sairambabu979-sys/multistep-agent/commit/04e5cc983670a825da7ebd942ce4f375fbd0b316))
 
 ### Build and tooling
 
