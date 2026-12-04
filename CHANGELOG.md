@@ -83,6 +83,7 @@ by [git-cliff](https://git-cliff.org). Regenerate with `make changelog`; do not 
 - **journal:** PastTheEnd survives a pickle round trip ([`4f0cd72`](https://github.com/sairambabu979-sys/multistep-agent/commit/4f0cd720657799b74cdead50d786308ed3f4ee95))
 - **sandbox:** keep container code from rewriting a worktree's .git file ([`ae2c2d6`](https://github.com/sairambabu979-sys/multistep-agent/commit/ae2c2d6cad40e7eb54d1bf4234ae57a732d0dd5b))
 - **journal:** keep the runs schema droppable on SQLite 3.50 ([`7157a23`](https://github.com/sairambabu979-sys/multistep-agent/commit/7157a2357209cad4321e785fa4380daa925d7a73))
+- **llm:** mask tool results recorded before masking when they are replayed ([`32a12eb`](https://github.com/sairambabu979-sys/multistep-agent/commit/32a12ebd5710065f905e86d8181366a36fae55c5))
 
 ### Performance
 
@@ -133,6 +134,7 @@ by [git-cliff](https://git-cliff.org). Regenerate with `make changelog`; do not 
 - **changelog:** regenerate ([`2a72256`](https://github.com/sairambabu979-sys/multistep-agent/commit/2a72256e3d47f89a512a382a268cf23689c12b0e))
 - README for the one-hour cache, bounded tool results and faster gates; regenerate the changelog ([`2888546`](https://github.com/sairambabu979-sys/multistep-agent/commit/2888546c0ba2f1fdc57dc62e93af182050d9e687))
 - close the security gaps and M3, drop eval arms A and C, scope production to the CLI ([`335467a`](https://github.com/sairambabu979-sys/multistep-agent/commit/335467a4fe006a92589b8767e0e911cc7e1bcd2d))
+- **changelog:** regenerate ([`65fbc72`](https://github.com/sairambabu979-sys/multistep-agent/commit/65fbc72870bc5f7a9dc710a764d05d41f3608a6a))
 
 ### Tests
 
