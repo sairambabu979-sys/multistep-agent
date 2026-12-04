@@ -48,7 +48,12 @@ container sandbox that did not exist.
      worktree;
    - a harness tool that needs the network, the dependency audit: it reads the
      repository's dependency files, and runs none of its code.
-6. **Network isolation is the container's.** The gates' `unshare -rn` wrapper is empty in a
+6. **Git metadata, read-only; reports, nothing else.** The repository's git directory (a run
+   worktree's common directory) is mounted read-only, so a repository's tests that run git
+   (rev-parse, log, diff) work, with optional locks off. Outside the worktree, only the
+   directory of a `--junitxml` report the harness asks for is mounted, writable: an absolute
+   path anywhere else in an argv is not, so no argument can make a host directory writable.
+7. **Network isolation is the container's.** The gates' `unshare -rn` wrapper is empty in a
    container (`network_wrapper` returns `()`): it is isolated, and the integration report
    says "without network (in a container with none)".
 
@@ -57,6 +62,11 @@ container sandbox that did not exist.
 - A hostile repository's tests can write only its own worktree, and reach no host. They
   cannot exhaust the machine's memory or processes. Whether they can escape the container
   is the runtime's boundary, not this code's.
+- **They can read the repository's whole git directory** (point 6): every branch's history,
+  and `.git/config`, so a credential embedded in a remote URL is readable inside the
+  container. It cannot leave by the network, which the container has none of. Written into
+  the change, it is an added line, which SECURITY_REVIEW's secret scan blocks when it has a
+  known token format. Keep credentials in a credential helper, not in remote URLs.
 - A container per command costs its start-up, typically under a second. Builds are
   unchanged.
 - Someone has to build an image with the repository's dependencies, and keep it current.

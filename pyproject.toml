@@ -17,6 +17,7 @@ dependencies = [
     "anthropic>=0.80",
     "fastapi>=0.115",
     "opentelemetry-api>=1.28",
+    "pip-audit>=2.9,<3",  # SECURITY_REVIEW runs it by default (ADR-020)
     "opentelemetry-sdk>=1.28",
     "psycopg[binary]>=3.2",
     "pydantic>=2.11,<3",
@@ -41,7 +42,6 @@ dev = [
     "import-linter>=2.3",
     "mutmut>=3.8",
     "mypy>=1.15",
-    "pip-audit==2.9.0",
     "pytest>=8.3",
     "pytest-cov>=6.0",
     "ruff>=0.11",
@@ -92,7 +92,7 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["PLR0912", "PLR0915"]  # scenario scripts and dispatch-style simulators
-"src/msa/cli.py" = ["PLR0917"]  # Typer commands declare every CLI option as a parameter
+"src/msa/cli/*.py" = ["PLR0917"]  # Typer commands declare every CLI option as a parameter
 
 [tool.ruff.lint.isort]
 known-first-party = ["msa", "scripts", "tests"]

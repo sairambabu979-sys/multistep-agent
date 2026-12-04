@@ -41,7 +41,7 @@ from msa.llm.anthropic_client import AnthropicMessages
 from msa.llm.store import SqliteResponseStore
 from msa.observability import tracing
 from msa.observability.report import timeline
-from msa.runtime import control, live
+from msa.runtime import control, live, republish
 from msa.runtime.artifacts import RunFiles, digest_of
 from msa.runtime.clock import Clock, LogicalClock, SystemClock
 from msa.runtime.intake import secrets_in_task
@@ -236,6 +236,22 @@ def summary(svc: Service, run_id: RunId, opened: SqlJournal) -> dict[str, Any]:
         "driver_error": svc.runner.errors.get(run_id),
         "question": svc.files(run_id).read("question.md") if asking else None,
         "state": state.model_dump(mode="json"),
+        # The release's publication as it now stands: its latest retry (msa publish), else
+        # its own (ADR-024). state.publication stays what the run itself recorded.
+        "publication": (
+            current.model_dump(mode="json")
+            if (current := republish.latest(opened, state)) is not None
+            else None
+        ),
+        "publication_attempts": [
+            {
+                "attempt": a.attempt,
+                "at": a.recorded_at.isoformat(),
+                "by": a.principal,
+                "publication": a.publication.model_dump(mode="json"),
+            }
+            for a in opened.publications(run_id)
+        ],
     }
 
 
@@ -408,31 +424,32 @@ def preferences(_: Viewer, svc: Svc) -> list[dict[str, Any]]:
 
 @router.get("/metrics")
 def metrics(_: Viewer, svc: Svc) -> dict[str, Any]:
-    """Aggregates over every run in the journal, from the runs' own states."""
+    """Aggregates over every run in the journal, from the rollups the journal keeps on its
+    runs table with every append: one query, whatever the number of runs (ADR-023)."""
     with svc.journal() as opened:
-        states = [opened.load(r.run_id) for r in opened.runs()]
+        runs = opened.rollups()
     phases: dict[str, int] = {}
     outcomes: dict[str, int] = {}
-    for state in states:
-        phases[state.phase.value] = phases.get(state.phase.value, 0) + 1
-        if state.outcome is not None:
-            reason = state.outcome.reason.value
-            outcomes[reason] = outcomes.get(reason, 0) + 1
-    completed = [s for s in states if s.phase is Phase.COMPLETED]
-    working = [(s.updated_at - s.started_at - s.paused).total_seconds() for s in completed]
+    for run in runs:
+        phases[run.phase] = phases.get(run.phase, 0) + 1
+        if run.outcome_reason is not None:
+            outcomes[run.outcome_reason] = outcomes.get(run.outcome_reason, 0) + 1
+    completed = [r for r in runs if r.phase == Phase.COMPLETED.value]
     return {
-        "runs": len(states),
-        "live": sum(s.outcome is None for s in states),
-        "waiting_on_people": sum(s.waiting_since is not None for s in states),
+        "runs": len(runs),
+        "live": sum(r.outcome_reason is None for r in runs),
+        "waiting_on_people": sum(r.waiting for r in runs),
         "by_phase": dict(sorted(phases.items())),
         "by_outcome": dict(sorted(outcomes.items())),
-        "spent_usd_micros": sum(s.ledger.spent.usd_micros for s in states),
-        "paused_seconds": sum(s.paused.total_seconds() for s in states),
+        "spent_usd_micros": sum(r.spent_usd_micros for r in runs),
+        "paused_seconds": sum(r.paused_seconds for r in runs),
         "completed": len(completed),
         "mean_revisions_completed": (
-            sum(s.revisions for s in completed) / len(completed) if completed else None
+            sum(r.revisions for r in completed) / len(completed) if completed else None
         ),
-        "mean_working_seconds_completed": sum(working) / len(working) if working else None,
+        "mean_working_seconds_completed": (
+            sum(r.working_seconds for r in completed) / len(completed) if completed else None
+        ),
     }
 
 
@@ -471,6 +488,7 @@ async def start_run(body: StartRun, who: Operator, svc: Svc) -> dict[str, Any]:
                 repo=str(settings.repo.resolve()),
                 state_dir=str(settings.state_dir.resolve()),
                 task=body.task,
+                efforts=config.models.efforts(),
             ).model_dump(mode="json")
         with svc.journal() as opened:
             if any(r.run_id == rid for r in opened.runs()):
@@ -609,6 +627,45 @@ async def approve(
         ),
         drive=True,
     )
+
+
+@router.post("/runs/{run_id}/publish")
+async def publish_again(run_id: RunPath, who: Approver, svc: Svc) -> dict[str, Any]:
+    """Publish an approved, completed run's release again, as its approval asked (ADR-024):
+    for a push or pull request that failed. Nothing runs once the latest attempt succeeded."""
+    rid = RunId(run_id)
+    config = svc.settings.config
+    try:
+        with svc.journal() as opened:
+            # The run's own reason first: no settings could publish a simulated run.
+            environment = republish.live_environment(opened, rid)
+            state = opened.load(rid)
+            if why := republish.problem(state):
+                raise republish.CannotPublish(why)
+            if config is None:
+                raise ValueError("publishing needs msa.toml: [publish] lives there")
+            done = await republish.republish(
+                opened,
+                state,
+                config,
+                files=svc.files(rid),
+                repo=Path(environment.repo),
+                by=who.name,
+            )
+            after = summary(svc, rid, opened)
+    except UnknownRun as exc:
+        status, detail = 404, str(exc)
+    except ValueError as exc:  # CannotPublish (not live, no approved release), no msa.toml
+        status, detail = 422, str(exc).splitlines()[0]
+    else:
+        svc.audit.record(Entry(who.name, who.role.name.lower(), "publish", run_id, 200))
+        return {
+            "run": after,
+            "publication": done.publication.model_dump(mode="json"),
+            "attempted": done.attempted,
+        }
+    svc.audit.record(Entry(who.name, who.role.name.lower(), "publish", run_id, status, detail))
+    raise HTTPException(status, detail)
 
 
 @router.post("/runs/{run_id}/reject")

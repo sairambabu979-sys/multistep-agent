@@ -14,9 +14,10 @@ hooks.
 
 ## Decision
 
-1. **On by default.** `audit_command` defaults to `["pip-audit"]`, now a dev dependency of
-   this project (pinned to the version `make audit` uses). `audit_command = []` turns the
-   audit off, and the report says it is off.
+1. **On by default.** `audit_command` defaults to `["pip-audit"]`, a runtime dependency of
+   msa (`pip-audit>=2.9,<3`; `uv.lock` pins the version `make audit` uses). An install that
+   puts only `msa` on PATH runs the copy installed with it, by msa's own interpreter.
+   `audit_command = []` turns the audit off, and the report says it is off.
 2. **Only what the change adds, and only exact versions** (`msa.runtime.dependencies`).
    - **Read from files, never installed:** the head and base trees' `requirements*.txt` /
      `.in` files, `==` pins in `pyproject.toml` (dependencies, optional dependencies,

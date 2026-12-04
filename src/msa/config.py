@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import tomllib
+from collections.abc import Iterable, Mapping
 from datetime import timedelta
 from decimal import ROUND_CEILING, Decimal
 from enum import StrEnum
@@ -86,11 +87,53 @@ class ModelsConfig(Frozen):
     def effort_for(self, role: Role) -> Effort:
         return self.roles[role].effort
 
+    def efforts(self) -> dict[Role, Effort]:
+        """Every role's effort, as a run journals it."""
+        return {role: self.effort_for(role) for role in Role}
+
+
+def parse_efforts(values: Iterable[str]) -> dict[Role, Effort]:
+    """``ROLE=EFFORT`` pairs, as ``--effort coder=high`` gives them."""
+    efforts: dict[Role, Effort] = {}
+    roles, levels = ", ".join(r.value for r in Role), ", ".join(e.value for e in Effort)
+    for value in values:
+        name, equals, level = (part.strip().lower() for part in value.partition("="))
+        if not equals:
+            raise ConfigError(f"--effort {value!r}: give ROLE=EFFORT, e.g. coder=high")
+        if name not in set(Role):
+            raise ConfigError(f"--effort {value!r}: no role {name!r} (the roles: {roles})")
+        if level not in set(Effort):
+            raise ConfigError(f"--effort {value!r}: no effort {level!r} (the levels: {levels})")
+        role = Role(name)
+        if efforts.get(role, Effort(level)) != Effort(level):
+            raise ConfigError(f"--effort gives {role.value} two efforts")
+        efforts[role] = Effort(level)
+    return efforts
+
 
 class BetasConfig(Frozen):
     server_side_fallback: BetaFlag
     task_budgets: BetaFlag
     thinking_binding: BetaFlag
+    context_management: BetaFlag = "context-management-2025-06-27"
+
+
+class ContextManagementConfig(Frozen):
+    """The server clears old tool results from what the model sees (ADR-022).
+
+    The transcript the gateway sends is untouched, so the journal, replay and thinking
+    blocks are unaffected. Clearing invalidates the cached conversation from the first
+    result it clears, so the next request writes what follows again, at the write price.
+    It pays only when a lot is cleared, which is why the thresholds are high: this keeps a
+    long Coder or Tester invocation from growing without bound, more than it saves money."""
+
+    enabled: bool = True
+    # Clear once the prompt reaches this many input tokens...
+    trigger_input_tokens: PositiveInt = 200_000
+    # ...keeping the most recent tool uses whole...
+    keep_tool_uses: PositiveInt = 8
+    # ...and only when at least this much would go: a smaller clear costs more than it saves.
+    clear_at_least_input_tokens: PositiveInt = 60_000
 
 
 class ApiConfig(Frozen):
@@ -107,6 +150,12 @@ class ApiConfig(Frozen):
     timeout_seconds: PositiveFloat = 600.0
     fallbacks: str  # "default": route refusals by category on the server
     betas: BetasConfig
+    # How long the prompt cache keeps the system prompt and the conversation (ADR-021).
+    # "1h" outlives a test suite or a human gate between turns, at 2x input per token
+    # written instead of 1.25x; reads cost the same. Both breakpoints use it, so the
+    # API's rule that a longer TTL comes first always holds.
+    cache_ttl: Literal["5m", "1h"] = "1h"
+    context_management: ContextManagementConfig = ContextManagementConfig()
 
 
 class Pricing(Frozen):
@@ -306,7 +355,10 @@ class SandboxConfig(Frozen):
     timeout_seconds: PositiveFloat = 600.0
     output_limit_bytes: PositiveInt = 64 * 1024  # head and tail are kept, the middle elided
     read_limit_bytes: PositiveInt = 2 * 1024 * 1024  # larger files cannot be read
-    view_limit_chars: PositiveInt = 100_000  # larger views must name a line range
+    # The most characters one read_file returns. A larger range is cut at a line boundary,
+    # and the view says which start_line reads on (ADR-022). Every view stays in the
+    # transcript for the rest of the invocation, so this bounds what each read adds.
+    view_limit_chars: PositiveInt = 32_000
     search_limit_matches: PositiveInt = 200
     cpu_seconds: PositiveInt = 1800  # RLIMIT_CPU per command
     max_file_bytes: PositiveInt = 1024**3  # RLIMIT_FSIZE per command
@@ -338,6 +390,9 @@ class VerifyConfig(Frozen):
     run here: UNIT_TESTING and INTEGRATION_TESTING run them, and judge their failures."""
 
     commands: tuple[VerifyCommand, ...] = ("ruff_check", "ruff_format_check", "mypy")
+    # How many of them run at once. They only read the worktree, so they are independent;
+    # the report lists them in the order above whatever order they finish in.
+    concurrency: PositiveInt = 3
 
     @model_validator(mode="after")
     def _unique(self) -> Self:
@@ -509,6 +564,16 @@ class MsaConfig(Frozen):
         if unpriced:
             raise ValueError(f"no [pricing] entry for {unpriced}: spend could not be accounted")
         return self
+
+    def with_efforts(self, efforts: Mapping[Role, Effort]) -> MsaConfig:
+        """This configuration with the named roles' efforts replaced (``--effort``)."""
+        if not efforts:
+            return self
+        roles = {
+            role: settings.model_copy(update={"effort": efforts.get(role, settings.effort)})
+            for role, settings in self.models.roles.items()
+        }
+        return self.model_copy(update={"models": self.models.model_copy(update={"roles": roles})})
 
     def pricing_for(self, role: Role) -> Pricing:
         return self.pricing[self.models.model_for(role)]

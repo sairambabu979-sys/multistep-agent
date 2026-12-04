@@ -265,6 +265,14 @@ The push uses your git credentials. The pull request uses `gh` if it is logged i
 otherwise the GitHub API with the token in `$GITHUB_TOKEN` (`[publish].token_env`); the
 token is never written anywhere. A push or pull request that fails is recorded in the run
 (`msa inspect <run>`, the API, the workbench's run view) and the release stays committed.
+Once the cause is fixed, publish it again, as it was approved
+([ADR-024](docs/adr/024-publishing-again.md)):
+
+```bash
+uv run msa publish <run>
+```
+
+It does nothing once an attempt has succeeded, and each attempt is journaled with who asked.
 
 ```bash
 uv run msa approve <run> --reject "rename the flag to --debug"
@@ -301,7 +309,7 @@ Every answer is recorded with who gave it (`--by`, your login by default).
 workbench and any other client ([`src/msa/service`](src/msa/service)). Every request but
 `/api/health` needs a bearer token, and each route needs a role: **viewer** reads,
 **operator** starts, pauses, resumes, cancels and unblocks, **approver** approves, sends
-back, rules and aborts, **admin** reads the audit log. A token names one person, who is
+back, rules, aborts and publishes again, **admin** reads the audit log. A token names one person, who is
 recorded on every event the API journals for them; a token cannot belong to an agent.
 
 ```bash
@@ -323,13 +331,16 @@ shadcn-style components vendored in `web/components/ui` (Radix tabs underneath):
 
 - **Mission Control:** live runs, what waits on a person, run history, and starting a
   simulated run.
-- **The run page** has the agent timeline (streamed live), the workflow graph drawn from the
-  transition table with the run's path, the code diff, the Review and Negotiation Center,
-  the test and gate dashboard, the pull request, and the actions the run is waiting for.
+- **The run page** follows the run's event stream and refetches only what each event can
+  change, polling slowly only while the stream is down (ADR-023). It has the agent
+  timeline, the workflow graph drawn from the transition table with the run's path, the
+  code diff, the Review and Negotiation Center, the test and gate dashboard, the pull
+  request, and the actions the run is waiting for.
   The progress bar shows the stage the run is actually in ("stage 14 of 15: Human approval"),
   never an animation.
 - **The Approval Center** lists every question for a person in one place.
-- **Metrics** are computed by the API from every run's state.
+- **Metrics** come from rollups the journal keeps on its runs table with every append: one
+  query, however many runs there are (ADR-023).
 - **The Preferences Studio** shows preferences with their origin, the security policy and
   the skills.
 
@@ -396,7 +407,16 @@ Messages API ([ADR-008](docs/adr/008-llm-gateway.md)):
 - each turn's `max_tokens` is planned so its worst case fits the remaining reservation, and
   refusal fallbacks are billed per attempt at each model's price;
 - failures after the stream started, which the SDK cannot retry, are retried by the gateway;
-- paid turns are stored before use, so an invocation re-run after a crash replays them.
+- paid turns are stored before use, so an invocation re-run after a crash replays them;
+- the prompt cache lives an hour (`[api].cache_ttl`, `"1h"` or `"5m"`), so a long command,
+  a gate or a person between two turns does not mean writing the prefix again. A 1-hour
+  write costs 2× input and is priced so
+  ([ADR-021](docs/adr/021-prompt-cache-ttl.md));
+- tool results are bounded. A `read_file` view is at most `[sandbox].view_limit_chars`
+  (32,000) characters, and a view that is cut says which line to read on from. On
+  invocations with tools, the API clears old tool results once a prompt passes 200,000
+  tokens (`[api.context_management]`), and each turn records what was cleared
+  ([ADR-022](docs/adr/022-bounded-tool-results.md)).
 
 Check a real connection (a two-turn tool round trip, well under a cent):
 
@@ -417,12 +437,15 @@ ANTHROPIC_API_KEY=... uv run msa llm ping
 - the **Tester** writes acceptance tests at the same time, in its own worktree at the base
   tree, so it never sees the implementation it is testing;
 - **STATIC_ANALYSIS** runs ruff, the ruff format check, mypy and the preference checks on
-  the head tree, every one of them, and the failure report goes back to the Coder verbatim;
+  the head tree, every one of them, up to `[verify].concurrency` (3) at a time, and the
+  failure report goes back to the Coder verbatim, in the same order every time;
 - **UNIT_TESTING** proves the acceptance tests mean something: each must fail on the base tree
   and pass on the head; a failing test is rerun alone, and a flaky one is reported and sent
   back, never skipped; consistent failures are triaged to the Coder or the Tester; and a
   Tester revision that drops a check is refused
-  ([ADR-012](docs/adr/012-tester-and-evidence.md));
+  ([ADR-012](docs/adr/012-tester-and-evidence.md)). It stops early where the answer is
+  known: an error in collection, a fixture or an import is not rerun, and once an
+  acceptance test fails on the head the base tree is not run at all;
 - **no test that did not run counts**: skipped, xfailed and uncollected acceptance tests
   are refused; they run in a pytest session of their own, under a pytest configuration the
   Coder may not change; and every check runs on exactly the files that will be delivered
@@ -442,7 +465,8 @@ ANTHROPIC_API_KEY=... uv run msa llm ping
 - **SECURITY_REVIEW** finds secrets and insecure calls (`eval`, shell commands, unpickling,
   unsafe YAML, TLS verification off) in the syntax tree of what the change adds, and lists
   every dependency manifest it touched. It audits the pinned Python dependencies the
-  change adds with pip-audit, and a known vulnerability blocks; an audit that cannot run
+  change adds with pip-audit, installed with msa, and a known vulnerability blocks; an
+  audit that cannot run
   says why without blocking, and `[security].audit_command = []` turns it off
   ([ADR-020](docs/adr/020-dependency-audit.md));
 - the **Release Verifier** rebuilds the patch, checks it once more, and writes the PR;
@@ -596,6 +620,30 @@ uv run msa eval report .msa/evals          # the metrics, and what the rule deci
   more, so one broken run doesn't leave an arm short of the 54 results the rule needs. Its
   spend, from its model calls' records, stays in the results and counts against
   `--max-total-usd`, which stops new runs once that much is spent.
+- **Comparing effort levels.** Each role's effort is set in `msa.toml`
+  (`[models.roles]`). `--effort ROLE=EFFORT` (repeatable) changes it for one run, on both
+  `msa run` and `msa eval run`.
+  - **Recorded:** a run journals each role's effort when it starts, so a resume keeps it.
+    Every line of `invocations.jsonl` records the model and effort it was asked at, the
+    run report shows it, and each eval result has an `efforts` field.
+  - **A Coder `high`-against-`xhigh` comparison** runs the same tasks twice, into separate
+    directories:
+
+    ```bash
+    uv run msa eval run --arm D --repeats 3 --max-total-usd 60 --effort coder=high --out .msa/evals/coder-high
+    uv run msa eval run --arm D --repeats 3 --max-total-usd 60 --effort coder=xhigh --out .msa/evals/coder-xhigh
+    uv run msa eval report .msa/evals/coder-high
+    uv run msa eval report .msa/evals/coder-xhigh
+    ```
+
+  - **Why separate directories:** results resume by (task, arm, repeat), so two efforts
+    written to one directory would count as one.
+  - **What to compare:** the resolution rate, then the cost per *resolved* task, not per
+    run. A cheaper effort that resolves fewer tasks is not cheaper. Then compare tokens,
+    revisions and wall time.
+  - **It spends real money.** Each run is capped by `--budget-usd`, and the whole
+    comparison by `--max-total-usd`. `evals/decision.toml` decides between arms. An effort
+    comparison is read by a person.
 - **Arms.** B is every stage, with the Reviewer as a pass-through stand-in. D is the full
   system. A (no Tester) and C (the author must accept every finding) are refused for now:
   A needs the unit-test stage to accept a run without acceptance tests, and C needs a

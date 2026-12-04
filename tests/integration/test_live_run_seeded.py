@@ -320,13 +320,13 @@ def test_the_seeded_command_runs_msa_with_the_seeding_client(
 ) -> None:
     seen: list[list[str]] = []
     monkeypatch.setattr(seeded.cli, "main", lambda: seen.append(list(sys.argv)))
-    real = seeded.cli._client
+    real = seeded.common._client
     try:
         seeded.main(["--", "--config", "x.toml", "run", "--repo", "r"])
         assert seen == [["msa", "--config", "x.toml", "run", "--repo", "r"]]
-        assert seeded.cli._client is not real  # wrapped
+        assert seeded.common._client is not real  # wrapped
     finally:
-        seeded.cli._client = real
+        seeded.common._client = real
 
 
 def test_the_seed_follows_the_task_file() -> None:
@@ -341,9 +341,9 @@ def test_the_plant_picks_the_role_seeded(
     monkeypatch: pytest.MonkeyPatch, plant: list[str], role: str
 ) -> None:
     monkeypatch.setattr(seeded.cli, "main", lambda: None)
-    monkeypatch.setattr(seeded.cli, "_client", lambda settings, environment: "the real client")
+    monkeypatch.setattr(seeded.common, "_client", lambda settings, environment: "the real client")
     seeded.main([*plant, "--", "run", "--task-file", ".github/live-run/restock-atomic.md"])
-    client = seeded.cli._client(None, None)
+    client = seeded.common._client(None, None)
     assert client.role == role
     assert client.inner == "the real client"
 
@@ -356,9 +356,9 @@ def test_an_unknown_plant_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_plant_dispute_plants_the_reviewers_whole_side(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(seeded.cli, "main", lambda: None)
-    monkeypatch.setattr(seeded.cli, "_client", lambda settings, environment: "the real client")
+    monkeypatch.setattr(seeded.common, "_client", lambda settings, environment: "the real client")
     seeded.main(["--plant", "dispute", "--", "run"])
-    client = seeded.cli._client(None, None)
+    client = seeded.common._client(None, None)
     assert isinstance(client, seeded.Disputing)
     assert client.inner == "the real client"
 
@@ -367,11 +367,11 @@ def test_plant_code_dispute_seeds_the_coder_inside_the_disputing_reviewer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(seeded.cli, "main", lambda: None)
-    monkeypatch.setattr(seeded.cli, "_client", lambda settings, environment: "the real client")
+    monkeypatch.setattr(seeded.common, "_client", lambda settings, environment: "the real client")
     seeded.main(
         ["--plant", "code-dispute", "--", "run", "--task-file", ".github/live-run/restock.md"]
     )
-    client = seeded.cli._client(None, None)
+    client = seeded.common._client(None, None)
     assert isinstance(client, seeded.Disputing)
     assert isinstance(client.inner, seeded.Seeded)
     assert client.inner.role == "coder"

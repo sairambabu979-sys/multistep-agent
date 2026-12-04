@@ -41,6 +41,10 @@ by [git-cliff](https://git-cliff.org). Regenerate with `make changelog`; do not 
 - **release:** push an approved release and open its pull request, if asked (M10) ([`b5da208`](https://github.com/sairambabu979-sys/multistep-agent/commit/b5da2089efc881833116aeb9d9154280ac223929))
 - **sandbox:** an optional container backend for repositories you do not trust ([`099311f`](https://github.com/sairambabu979-sys/multistep-agent/commit/099311ff12bc124d480f70659709308539ff3125))
 - **security:** audit the pinned Python dependencies a change adds, by default ([`8f08abd`](https://github.com/sairambabu979-sys/multistep-agent/commit/8f08abd03070dd44a185a9b08733978b11afd7e3))
+- **llm:** a one-hour prompt cache, configurable, priced at its own rate ([`08407ca`](https://github.com/sairambabu979-sys/multistep-agent/commit/08407ca9b46a12d2f0709f92b4a6e7db6380f8e2))
+- **llm:** bound what tool results add to the transcript ([`f2600bc`](https://github.com/sairambabu979-sys/multistep-agent/commit/f2600bce717ff70040aa5310e62e9c8870a3ad87))
+- **runtime:** per-role effort for one run, journaled and in the metrics ([`b9a0c83`](https://github.com/sairambabu979-sys/multistep-agent/commit/b9a0c83249092f85ee75e2ffe09851c8c4729872))
+- msa publish retries a failed push, git works in the container sandbox, cli split by group ([`d74672f`](https://github.com/sairambabu979-sys/multistep-agent/commit/d74672fe8423a36c9b69f7f2c1105508314114eb))
 
 ### Bug fixes
 
@@ -73,6 +77,15 @@ by [git-cliff](https://git-cliff.org). Regenerate with `make changelog`; do not 
 - **sandbox:** only ripgrep may skip the container ([`6267165`](https://github.com/sairambabu979-sys/multistep-agent/commit/6267165aa026a81ce16db18e8e944579f8d7ea70))
 - **sandbox:** a regex check confines its paths again before ripgrep runs here ([`b9cd7d1`](https://github.com/sairambabu979-sys/multistep-agent/commit/b9cd7d1cf38c17d082c1a7c2a81366762b5dc08b))
 - **ci:** the quickstart check runs against a journal of its own ([`90ad671`](https://github.com/sairambabu979-sys/multistep-agent/commit/90ad6714f8e52afb64d86e60358fc5b2ff43bb92))
+- **cli:** refuse `inspect --at` past the run's last event ([`a1473bf`](https://github.com/sairambabu979-sys/multistep-agent/commit/a1473bf998cea4a9efe739acd0c6e3d42e80d93b))
+- **journal:** `load(upto=...)` past the head raises instead of clamping ([`cb237c7`](https://github.com/sairambabu979-sys/multistep-agent/commit/cb237c7981763c661cfb18aaa7f4b64586111aef))
+- **journal:** PastTheEnd survives a pickle round trip ([`4f0cd72`](https://github.com/sairambabu979-sys/multistep-agent/commit/4f0cd720657799b74cdead50d786308ed3f4ee95))
+
+### Performance
+
+- **runtime:** run the static checks at once, bounded, in a fixed order ([`4810dcd`](https://github.com/sairambabu979-sys/multistep-agent/commit/4810dcd367d440554a4dee087feed7214ca30e8c))
+- **service:** metrics from journal rollups, and a run page driven by its stream ([`c329f85`](https://github.com/sairambabu979-sys/multistep-agent/commit/c329f852e4f53a922b0170c159c919b204879359))
+- **runtime:** UNIT_TESTING fails faster: no base run once head fails, no reruns for errors ([`c969e61`](https://github.com/sairambabu979-sys/multistep-agent/commit/c969e61cebc8976c7415ef7e0e3711d18e1c1b58))
 
 ### Refactoring
 
@@ -114,6 +127,7 @@ by [git-cliff](https://git-cliff.org). Regenerate with `make changelog`; do not 
 - **security:** the M10 security checklist, and the README quickstart checked in CI ([`1515504`](https://github.com/sairambabu979-sys/multistep-agent/commit/1515504599723f8b1252696c77a6e38ce53d8f45))
 - **changelog:** regenerate ([`7a66566`](https://github.com/sairambabu979-sys/multistep-agent/commit/7a66566488576d73b9f5957e3b43b9525e05fe9a))
 - **changelog:** regenerate ([`07c7424`](https://github.com/sairambabu979-sys/multistep-agent/commit/07c7424e391051b3713ba477c6398d004dd0b707))
+- **changelog:** regenerate ([`2a72256`](https://github.com/sairambabu979-sys/multistep-agent/commit/2a72256e3d47f89a512a382a268cf23689c12b0e))
 
 ### Tests
 
@@ -131,6 +145,7 @@ by [git-cliff](https://git-cliff.org). Regenerate with `make changelog`; do not 
 - **sandbox:** the container demo shows nothing else ran on this machine ([`d0e7741`](https://github.com/sairambabu979-sys/multistep-agent/commit/d0e77410e4dc566d53132e900c04fc40172d5d64))
 - **agents:** the never-instructions sentence must be one sentence ([`8df0d74`](https://github.com/sairambabu979-sys/multistep-agent/commit/8df0d74454c24b1510263b6817b5b712c6c8b40a))
 - **sandbox:** the demo image installs uv.lock's versions and hashes on a pinned base ([`20459a7`](https://github.com/sairambabu979-sys/multistep-agent/commit/20459a748e5437eb06c20834856cd9560a9a5016))
+- **ci:** the quickstart job gets nothing a pull request's tests do not ([`480782a`](https://github.com/sairambabu979-sys/multistep-agent/commit/480782a8901c623ae9b5262c8e99c397ee2cf022))
 
 ### Build and tooling
 
@@ -153,4 +168,6 @@ by [git-cliff](https://git-cliff.org). Regenerate with `make changelog`; do not 
 - license the project under MIT ([`029bf9b`](https://github.com/sairambabu979-sys/multistep-agent/commit/029bf9bd19f5abc948175249f1d9e6a34aa9803f))
 - **mutmut:** copy README.md and SECURITY.md into the mutation workspace ([`b2af4ad`](https://github.com/sairambabu979-sys/multistep-agent/commit/b2af4adc8a205685a66ce37ef90338cf77e16724))
 - **quickstart:** run the README's commands with no stdin ([`67d1a67`](https://github.com/sairambabu979-sys/multistep-agent/commit/67d1a67f1f1d57a46025fc2f1a737dd5b1316b99))
+- run each change once, the heavy suite once, and 3.12 only what differs ([`bed8130`](https://github.com/sairambabu979-sys/multistep-agent/commit/bed8130a70ce2f4e4b63efab547139daea2f12ab))
+- **deps:** pip-audit is a runtime dependency, as SECURITY_REVIEW runs it by default ([`20bb1f4`](https://github.com/sairambabu979-sys/multistep-agent/commit/20bb1f44e60fe1383b099fa13d462226e6aa0f38))
 

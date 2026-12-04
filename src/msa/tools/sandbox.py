@@ -366,9 +366,13 @@ class ContainerSandbox(LocalSandbox):
 
     - The worktree is bind-mounted at its own path, writable, and is the working
       directory. Every other path is read-only (``--read-only``), except a private
-      ``/tmp`` (also ``$HOME``) and the directories of absolute output paths the harness
-      passes, such as a JUnit report in the run directory. Paths the model passes are
-      always relative to the worktree, so it can name no other directory.
+      ``/tmp`` (also ``$HOME``) and the directory of each ``--junitxml`` report the harness
+      asks for in the run directory; no other absolute path in an argv is mounted. Paths
+      the model passes are always relative to the worktree, so it can name no other
+      directory.
+    - The repository's git metadata (``.git``, or a linked worktree's common directory) is
+      mounted read-only at its own path, so a test that runs git works, and cannot change a
+      ref, an object or the index.
     - ``--network none``: no host is reachable, whatever the program does.
     - A non-root user (yours, so files it writes stay yours; ``nobody`` if you are root),
       every capability dropped, no new privileges.
@@ -438,20 +442,32 @@ class ContainerSandbox(LocalSandbox):
         args += ["--tmpfs", f"/tmp:rw,nosuid,nodev,size={c.tmp_size}"]
         for directory in [root, *self._outputs(argv)]:
             args += ["--mount", f"type=bind,src={_mountable(directory)},dst={directory}"]
+        # The repository's git metadata, read-only, so a test that runs git (rev-parse, log,
+        # diff) works. Nothing in the container can change a ref, an object or the index.
+        for metadata in git_metadata(self.root.path):
+            path = _mountable(str(metadata))
+            args += ["--mount", f"type=bind,src={path},dst={path},readonly"]
         args += ["--workdir", root]
         env = {"HOME": "/tmp", "PYTHONDONTWRITEBYTECODE": "1", "NO_COLOR": "1"}
         env |= {"UV_OFFLINE": "1", "PIP_NO_INDEX": "1"}
+        # Git under read-only metadata: no optional lock (git status would write the index),
+        # and the mounted repository is trusted whoever owns it (nobody, run as root).
+        env |= {"GIT_OPTIONAL_LOCKS": "0", "GIT_CONFIG_COUNT": "1"}
+        env |= {"GIT_CONFIG_KEY_0": "safe.directory", "GIT_CONFIG_VALUE_0": "*"}
         env |= {k: os.environ[k] for k in ("LANG", "LC_ALL", "TERM") if k in os.environ}
         for key, value in sorted(env.items()):
             args += ["--env", f"{key}={value}"]
         return [*args, c.image, *argv]
 
     def _outputs(self, argv: Sequence[str]) -> list[str]:
-        """The directories of absolute paths outside the worktree in ``argv``: where the
-        harness has a command write a report (``--junitxml=<run dir>/junit/head.xml``)."""
+        """Where the harness has a command write a report outside the worktree: the
+        directory of each ``--junitxml=`` path, and nothing else. Any other absolute path in
+        ``argv`` is not mounted, so an argument can never make a host directory writable."""
         found: list[str] = []
         for arg in argv:
-            value = arg.split("=", 1)[1] if arg.startswith("--") and "=" in arg else arg
+            option, equals, value = arg.partition("=")
+            if option not in OUTPUT_OPTIONS or not equals:
+                continue
             path = Path(value)
             if not path.is_absolute() or path.is_relative_to(self.root.path):
                 continue
@@ -459,6 +475,30 @@ class ContainerSandbox(LocalSandbox):
             if directory not in found:
                 found.append(directory)
         return found
+
+
+# The options by which the harness asks a command for a report outside the worktree.
+OUTPUT_OPTIONS = frozenset({"--junitxml"})
+
+
+def git_metadata(root: Path) -> list[Path]:
+    """The git directories ``root`` needs to run git: its ``.git`` directory, or, for a
+    linked worktree (``.git`` is a file), the repository's common directory and the
+    worktree's own, when that lies outside it. Empty when ``root`` is not in git."""
+    dot = root / ".git"
+    if dot.is_dir():
+        return [dot]
+    if not dot.is_file():
+        return []
+    pointer = dot.read_text(encoding="utf-8").strip()
+    if not pointer.startswith("gitdir:"):
+        return []
+    gitdir = (root / pointer.removeprefix("gitdir:").strip()).resolve()
+    common_file = gitdir / "commondir"
+    common = gitdir
+    if common_file.is_file():
+        common = (gitdir / common_file.read_text(encoding="utf-8").strip()).resolve()
+    return [common] if gitdir.is_relative_to(common) else [common, gitdir]
 
 
 def _mountable(path: str) -> str:

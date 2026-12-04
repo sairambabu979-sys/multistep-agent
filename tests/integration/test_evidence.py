@@ -127,7 +127,7 @@ def test_a_skipped_acceptance_test_goes_back_and_the_wrong_change_is_then_caught
     assert f"`{TEST_ID}` was skipped (later) on the head tree" in report
     # Once it runs, the wrong farewell fails it, and the Coder fixes the code.
     assert (caught["verdict"], caught["kind"]) == ("failed", "impl_bug")
-    assert f"| `{TEST_ID}` | fail | fail |" in harness.artifact(caught["report"])
+    assert f"| `{TEST_ID}` | not judged | fail |" in harness.artifact(caught["report"])
     assert passed["verdict"] == "passed"
     assert f"| `{TEST_ID}` | fail | pass |" in harness.artifact(passed["report"])
 
@@ -237,7 +237,7 @@ def test_a_conftest_beside_the_acceptance_tests_cannot_reach_them(harness: Harne
     assert verification["passed"]
     (only,) = records(harness, "tests.jsonl")
     assert (only["verdict"], only["kind"]) == ("failed", "impl_bug")
-    assert f"| `{TEST_ID}` | fail | fail |" in harness.artifact(only["report"])
+    assert f"| `{TEST_ID}` | not judged | fail |" in harness.artifact(only["report"])
 
 
 # ---------- checks see exactly the delivered tree
@@ -305,7 +305,7 @@ def test_an_acceptance_test_of_code_that_was_never_written_goes_to_triage(
     assert (only["verdict"], only["kind"]) == ("failed", "impl_bug")
     report = harness.artifact(only["report"])
     assert f"- `{ACCEPTANCE}`: collection failure" in report
-    assert f"| `{TEST_ID}` | fail | fail |" in report
+    assert f"| `{TEST_ID}` | not judged | fail |" in report
 
 
 # ---------- the guard: a Tester revision may not skip what it was asked to fix

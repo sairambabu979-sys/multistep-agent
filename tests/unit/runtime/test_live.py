@@ -5,11 +5,12 @@ from __future__ import annotations
 
 import asyncio
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
 
-from msa.config import MsaConfig
+from msa.config import Effort, MsaConfig, Role
 from msa.core.effects import (
     AwaitPlanApproval,
     Effect,
@@ -19,7 +20,12 @@ from msa.core.effects import (
     RunUnitTests,
     VerifyRelease,
 )
-from msa.core.events import ReviewProduced, UnitTestsFailed
+from msa.core.events import (
+    ReviewProduced,
+    StaticAnalysisFailed,
+    StaticAnalysisPassed,
+    UnitTestsFailed,
+)
 from msa.core.ids import EffectId, FindingId, RunId, TreeHash
 from msa.core.values import FailureKind, Owner
 from msa.llm import fake
@@ -29,11 +35,11 @@ from msa.runtime import live
 from msa.runtime.context import RunContext, reservation
 from msa.runtime.intake import ValidationExecutor
 from msa.runtime.roles import CoderExecutor, Revisions, TesterExecutor
-from msa.runtime.testing import TestSuiteExecutor, parse_junit
+from msa.runtime.testing import Findings, TestSuiteExecutor, parse_junit
 from msa.runtime.verify import VerifyExecutor, check_argv, outside, pytest_configuration
 from msa.tools.errors import CommandUnavailable
 from msa.tools.paths import Root
-from msa.tools.sandbox import LocalSandbox
+from msa.tools.sandbox import Completed, LocalSandbox
 from tests.support.factory import BASE, T0, digest, plan_ref
 from tests.support.llm import config as base_config
 from tests.support.repos import git, make_repo
@@ -122,6 +128,28 @@ def test_junit_cases_become_node_ids_with_outcomes_and_their_first_message_line(
     }
 
 
+# ---------- efforts: journaled with the run, kept on resume
+
+
+def test_a_run_keeps_the_efforts_it_started_with() -> None:
+    """The environment is journaled when the run starts, so a resume rebuilds the roles at
+    the same effort even after msa.toml changes."""
+    config = base_config()
+    started = live.LiveEnvironment(
+        repo="/r", state_dir="/s", task="t", efforts={Role.CODER: Effort.LOW}
+    )
+    journaled = live.LiveEnvironment.model_validate(started.model_dump(mode="json"))
+    assert journaled.efforts == {Role.CODER: Effort.LOW}
+    later = config.with_efforts({Role.CODER: Effort.MAX})  # msa.toml edited since
+    assert journaled.settings(later).models.effort_for(Role.CODER) is Effort.LOW
+
+
+def test_a_run_journaled_before_efforts_were_recorded_uses_msa_toml() -> None:
+    old = live.LiveEnvironment.model_validate({"repo": "/r", "state_dir": "/s", "task": "t"})
+    assert old.efforts == {}
+    assert old.settings(base_config()) == base_config()
+
+
 # ---------- executors on a real worktree
 
 
@@ -157,6 +185,126 @@ def test_testing_refuses_a_tree_the_worktree_does_not_hold(run: RunContext) -> N
     command = RunUnitTests(tree=other, base_tree=BASE)
     with pytest.raises(RuntimeError, match=f"tests were asked for {other}"):
         asyncio.run(TestSuiteExecutor(run).execute(effect(command, 1_000), now=T0))
+
+
+def test_static_checks_run_at_once_and_report_every_failure_in_config_order(
+    run: RunContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first command is the slowest and the last the fastest, so they finish in reverse.
+    Two fail. The report still lists them in [verify].commands order and names both."""
+    timing = {"check": 0.06, "format": 0.03, "mypy": 0.0}
+    failing = {"check", "mypy"}
+    running = {"now": 0, "most": 0}
+
+    async def execute(self: LocalSandbox, argv: Sequence[str], **_: object) -> Completed:
+        name = next(word for word in ("check", "format", "mypy") if word in argv)
+        running["now"] += 1
+        running["most"] = max(running["most"], running["now"])
+        await asyncio.sleep(timing[name])
+        running["now"] -= 1
+        code = 1 if name in failing else 0
+        return Completed(" ".join(argv), code, timing[name], f"{name} output", "", 0)
+
+    monkeypatch.setattr(LocalSandbox, "execute", execute)
+    tree = asyncio.run(run.worktree.snapshot())
+    answer = asyncio.run(VerifyExecutor(run).execute(effect(RunStaticAnalysis(tree=tree)), now=T0))
+    assert isinstance(answer, StaticAnalysisFailed)
+    report = run.files.text(answer.report)
+    assert "FAILED (ruff_check, mypy)" in report
+    sections = [line for line in report.splitlines() if line.startswith("## ")]
+    assert sections[:3] == [
+        "## ruff_check: FAILED",
+        "## ruff_format_check: passed",
+        "## mypy: FAILED",
+    ]
+    assert running["most"] == 3  # all three at once: [verify].concurrency is 3
+
+
+def test_static_checks_run_one_at_a_time_with_a_concurrency_of_one(
+    run: RunContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    running = {"now": 0, "most": 0}
+
+    async def execute(self: LocalSandbox, argv: Sequence[str], **_: object) -> Completed:
+        running["now"] += 1
+        running["most"] = max(running["most"], running["now"])
+        await asyncio.sleep(0.01)
+        running["now"] -= 1
+        return Completed(" ".join(argv), 0, 0.01, "", "", 0)
+
+    monkeypatch.setattr(LocalSandbox, "execute", execute)
+    run.config = run.config.model_copy(
+        update={"verify": run.config.verify.model_copy(update={"concurrency": 1})}
+    )
+    tree = asyncio.run(run.worktree.snapshot())
+    answer = asyncio.run(VerifyExecutor(run).execute(effect(RunStaticAnalysis(tree=tree)), now=T0))
+    assert isinstance(answer, StaticAnalysisPassed)
+    assert running["most"] == 1
+
+
+def unit_tests(
+    run: RunContext, monkeypatch: pytest.MonkeyPatch, module: str
+) -> tuple[Findings, list[str]]:
+    """UNIT_TESTING on the base tree plus one acceptance module, up to triage (stubbed: it
+    would ask the model). Returns what the stage found and the JUnit reports it wrote."""
+    base = asyncio.run(run.worktree.snapshot())
+    path = run.worktree.path / "tests" / "acceptance" / "test_new.py"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(module)
+    tree = asyncio.run(run.worktree.snapshot())
+    seen: list[Findings] = []
+
+    async def triage(*args: object) -> None:  # stands in for TestSuiteExecutor._triage
+        found = args[-1]
+        assert isinstance(found, Findings)
+        seen.append(found)
+
+    monkeypatch.setattr(TestSuiteExecutor, "_triage", triage)
+    command = RunUnitTests(tree=tree, base_tree=base)
+    asyncio.run(TestSuiteExecutor(run).execute(effect(command, 1_000), now=T0))
+    assert len(seen) == 1, "the stage did not reach triage"
+    reports = sorted(p.name for p in (run.files.directory / "junit").rglob("*.xml"))
+    return seen[0], reports
+
+
+FAILS = 'def test_says_hello() -> None:\n    said = ["hello"]\n    assert said == ["goodbye"]\n'
+ERRORS = (
+    "import pytest\n\n\n@pytest.fixture\ndef helper() -> None:\n"
+    "    raise ImportError(\"no module named 'helper'\")\n\n\n"
+    "def test_uses_it(helper: None) -> None:\n    assert helper is None\n"
+)
+
+
+def test_the_base_run_is_skipped_once_an_acceptance_test_fails_on_head(
+    run: RunContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The head tree already fails the stage, so the base tree's run could change nothing:
+    no scratch worktree, no before.xml. Fail-before waits for a revised tree."""
+    found, reports = unit_tests(run, monkeypatch, FAILS)
+    assert found.matrix == [("tests/acceptance/test_new.py::test_says_hello", "not judged", "fail")]
+    assert "before.xml" not in reports
+    assert not run.base_worktree.path.exists()
+    assert any(
+        s.startswith("## Fail-before on the base tree: not judged yet") for s in found.sections
+    )
+    assert found.rejected == []  # nothing is rejected for a run that did not happen
+    # A test's own failure is still rerun, to tell a flake apart.
+    assert [r for r in reports if r.startswith("rerun-")] == [
+        "rerun-0.xml",
+        "rerun-1.xml",
+        "rerun-2.xml",
+    ]
+
+
+def test_a_test_that_errored_is_not_rerun(run: RunContext, monkeypatch: pytest.MonkeyPatch) -> None:
+    """An error in a fixture (here an import) comes back on every rerun: it is a consistent
+    failure, triaged at once."""
+    found, reports = unit_tests(run, monkeypatch, ERRORS)
+    (failure,) = found.failures
+    assert failure.nodeid == "tests/acceptance/test_new.py::test_uses_it"
+    assert failure.error
+    assert not [r for r in reports if r.startswith("rerun-")]
+    assert found.flaky == {}
 
 
 def test_a_check_that_cannot_run_fails_the_effect_not_the_code(run: RunContext) -> None:
