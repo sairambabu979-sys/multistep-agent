@@ -60,6 +60,23 @@ def test_a_malformed_message_is_a_failure_not_a_crash() -> None:
 # ---------- tools
 
 
+def test_no_secret_reaches_the_model_in_the_prompt_or_a_tool_result() -> None:
+    secret = "ghp_" + "a1B2" * 9
+
+    async def leak(args: FilePath) -> ToolOutput:
+        return ToolOutput(f"token = {secret}")
+
+    client = fake.ScriptedClient(
+        tool_turn(fake.tool_use("a", "read_file", {"path": "x"})), fake.answer(VERDICT)
+    )
+    store = MemoryResponseStore()
+    run(client, tools=(Tool("read_file", "Read.", FilePath, leak),), prompt=secret, store=store)
+    sent = str(client.requests)
+    assert secret not in sent
+    assert "[redacted secret: github token]" in sent
+    assert secret not in str(store.get_results("run-1:9:0", 0))
+
+
 def test_tool_results_return_together_in_call_order() -> None:
     client = fake.ScriptedClient(
         tool_turn(

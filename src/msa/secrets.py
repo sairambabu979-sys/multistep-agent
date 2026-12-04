@@ -4,6 +4,7 @@ The scanner is used wherever text crosses a trust boundary:
 
 - the task, before a run is created (``msa run``) and again in VALIDATING, because the task
   is journaled and sent to the model;
+- every prompt and tool result, before it is sent to the model (``mask``);
 - every line a change adds, in SECURITY_REVIEW;
 - the final patch, in FINAL_VERIFICATION.
 
@@ -38,10 +39,17 @@ _PROVIDER_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
 
 _ASSIGNMENT = re.compile(
     r"""(?ix)
+    (?<![a-z0-9_.-])  # start only where a name does, so a long unbroken line stays linear
     (?P<name>[a-z0-9_.-]*(?:password|passwd|secret|api[_-]?key|access[_-]?key|auth[_-]?token|token))
     ["']?\s*[:=]\s*
     (?P<quote>["'])(?P<value>[^"'\s]{12,})(?P=quote)
     """
+)
+# A whole private key: to its END line, or, in a view cut short, over the lines of base64.
+_KEY_BLOCK = re.compile(
+    r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----"
+    r"(?:(?:(?!-----BEGIN )[\s\S])*?-----END (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----"
+    r"|(?:\n[^\n]*?[A-Za-z0-9+/=]{40,}[^\n]*)*)"
 )
 _PLACEHOLDERS = (
     "example",
@@ -86,14 +94,13 @@ def entropy(text: str) -> float:
     return -sum(n / len(text) * math.log2(n / len(text)) for n in counts.values())
 
 
+def _looks_secret(value: str) -> bool:
+    lowered = value.lower()
+    return not any(p in lowered for p in _PLACEHOLDERS) and entropy(value) >= MIN_ENTROPY_BITS
+
+
 def _generic(line: str) -> Iterable[str]:
-    for match in _ASSIGNMENT.finditer(line):
-        value = match["value"]
-        lowered = value.lower()
-        if any(p in lowered for p in _PLACEHOLDERS):
-            continue
-        if entropy(value) >= MIN_ENTROPY_BITS:
-            yield value
+    return (m["value"] for m in _ASSIGNMENT.finditer(line) if _looks_secret(m["value"]))
 
 
 def scan_line(line: str, number: int) -> list[Match]:
@@ -113,3 +120,21 @@ def scan(text: str) -> list[Match]:
 def scan_lines(lines: Iterable[tuple[int, str]]) -> list[Match]:
     """Every secret in numbered lines, such as the lines a diff adds to one file."""
     return [m for number, line in lines for m in scan_line(line, number)]
+
+
+def _mask_assignment(match: re.Match[str]) -> str:
+    if not _looks_secret(match["value"]):
+        return match[0]
+    start, end = (i - match.start() for i in match.span("value"))
+    return f"{match[0][:start]}[redacted secret: credential assignment]{match[0][end:]}"
+
+
+def mask(text: str) -> str:
+    """``text`` with every secret the rules find replaced by a marker, keeping its line
+    count, so line numbers still hold. What no rule recognises passes through."""
+    text = _KEY_BLOCK.sub(
+        lambda m: "[redacted secret: private key]" + "\n" * m[0].count("\n"), text
+    )
+    for rule, pattern in _PROVIDER_RULES:
+        text = pattern.sub(f"[redacted secret: {rule}]", text)
+    return _ASSIGNMENT.sub(_mask_assignment, text)
