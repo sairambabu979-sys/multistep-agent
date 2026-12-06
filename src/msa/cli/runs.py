@@ -328,13 +328,22 @@ Resume = Annotated[
 
 By = Annotated[
     str | None,
-    typer.Option("--by", help="Who is answering, for the audit trail. \\[default: your login]"),
+    typer.Option(
+        "--by",
+        envvar="MSA_BY",
+        help="Who is answering, for the audit trail. \\[default: your login]",
+    ),
 ]
 
 
 def _person(by: str | None) -> str:
     """The person answering. Agents cannot answer: the core refuses any `agent:` name."""
-    name = (by if by is not None else getpass.getuser()).strip()
+    if by is None:
+        try:
+            by = getpass.getuser()
+        except OSError:  # no login name in this environment (a container, say)
+            raise _fail("cannot tell who you are: pass --by or set MSA_BY") from None
+    name = by.strip()
     if not name or name.startswith("agent:"):
         raise _fail(f"{name or 'nobody'!r} cannot answer: only a person can")
     return name

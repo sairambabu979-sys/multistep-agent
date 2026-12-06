@@ -441,7 +441,9 @@ class ContainerSandbox(LocalSandbox):
             args += ["--userns", "keep-id"]  # rootless podman: your uid, not a subordinate one
         args += ["--cpus", f"{c.cpus:g}", "--memory", c.memory, "--memory-swap", c.memory]
         args += ["--pids-limit", str(c.pids_limit)]
-        args += ["--tmpfs", f"/tmp:rw,nosuid,nodev,size={c.tmp_size}"]
+        # exec: Docker makes a tmpfs noexec by default, which breaks tests that run a script
+        # they wrote to tmp_path. It adds nothing: the worktree is writable and executable.
+        args += ["--tmpfs", f"/tmp:rw,exec,nosuid,nodev,size={c.tmp_size}"]
         for directory in [root, *self._outputs(argv)]:
             args += ["--mount", f"type=bind,src={_mountable(directory)},dst={directory}"]
         # The repository's git metadata, read-only, so a test that runs git (rev-parse, log,
@@ -451,6 +453,8 @@ class ContainerSandbox(LocalSandbox):
             args += ["--mount", f"type=bind,src={path},dst={path},readonly"]
         args += ["--workdir", root]
         env = {"HOME": "/tmp", "PYTHONDONTWRITEBYTECODE": "1", "NO_COLOR": "1"}
+        # The user has no entry in the image's /etc/passwd, so getpass.getuser() needs these.
+        env |= {"USER": "msa", "LOGNAME": "msa"}
         env |= {"UV_OFFLINE": "1", "PIP_NO_INDEX": "1"}
         # Git under read-only metadata: no optional lock (git status would write the index),
         # and the mounted repository is trusted whoever owns it (nobody, run as root).

@@ -3,6 +3,21 @@
 All notable changes, generated from [Conventional Commits](https://www.conventionalcommits.org/)
 by [git-cliff](https://git-cliff.org). Regenerate with `make changelog`; do not edit by hand.
 
+## [Unreleased]
+
+### Features
+
+- **cli:** name the approver with MSA_BY, and say so when no login name exists ([`915ec2c`](https://github.com/sairambabu979-sys/multistep-agent/commit/915ec2c2d57382d5d4322a269b6ef166ac518cb5))
+
+### Bug fixes
+
+- **sandbox:** let containers run scripts from /tmp and give them a login name ([`604a4b9`](https://github.com/sairambabu979-sys/multistep-agent/commit/604a4b91d8d11c702c29959317e6835d6feb99e6))
+- **worktree:** give the run base commit a conventional subject ([`78ba5c4`](https://github.com/sairambabu979-sys/multistep-agent/commit/78ba5c4a2066869632eb5e758906fc8058c5f6b4))
+
+### Documentation
+
+- name the approver with MSA_BY ([`bd0f9b8`](https://github.com/sairambabu979-sys/multistep-agent/commit/bd0f9b8e65c117f45175b919559a8a84aa4b302f))
+
 ## [0.1.1] - 2026-12-06
 
 ### Bug fixes
@@ -16,6 +31,7 @@ by [git-cliff](https://git-cliff.org). Regenerate with `make changelog`; do not 
 ### Build and tooling
 
 - bump the actions group with 5 updates ([`252a43d`](https://github.com/sairambabu979-sys/multistep-agent/commit/252a43dbb10d30d2f7b5ce7de10f193f3c438fbc))
+- **release:** 0.1.1 ([`691a30e`](https://github.com/sairambabu979-sys/multistep-agent/commit/691a30e220248a05a1763b066fbbaae727bcbeb2))
 
 ## [0.1.0] - 2026-12-04
 

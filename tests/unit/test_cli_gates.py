@@ -147,6 +147,31 @@ def test_approving_a_release_names_the_approver_and_publishes(db: str) -> None:
     assert published.output.startswith(f"{RUN}: COMPLETED: completed (aegis/")
 
 
+def test_the_approver_can_come_from_msa_by(db: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """So a person can approve under the same name locally as in CI (github:<login>)."""
+    journaled(db, at_release())
+    monkeypatch.setenv("MSA_BY", "github:grace")
+    result = msa("approve", RUN, "--no-resume", "--db", db)
+    assert result.exit_code == 0, result.output
+    assert load(db).approved_by == "github:grace"
+
+
+def test_with_no_login_name_the_approver_must_be_named(
+    db: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    journaled(db, at_release())
+    monkeypatch.delenv("MSA_BY", raising=False)
+
+    def nobody() -> str:
+        raise OSError("No username set in the environment")
+
+    monkeypatch.setattr("getpass.getuser", nobody)
+    result = msa("approve", RUN, "--no-resume", "--db", db)
+    assert result.exit_code == 1
+    assert "pass --by or set MSA_BY" in result.output
+    assert load(db).approved_by is None
+
+
 def test_approve_publish_pr_is_journaled_and_followed(db: str) -> None:
     journaled(db, at_release())
     result = msa("approve", RUN, "--by", "grace", "--publish", "pr", "--no-resume", "--db", db)
