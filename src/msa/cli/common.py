@@ -43,7 +43,7 @@ app = typer.Typer(no_args_is_help=True, add_completion=False, help="Multistep co
 
 Db = Annotated[
     Path | None,
-    typer.Option("--db", envvar="MSA_DB", help="Journal database [default: from msa.toml]."),
+    typer.Option("--db", envvar="MSA_DB", help="Journal database \\[default: from msa.toml]."),
 ]
 
 
@@ -228,7 +228,7 @@ EffortOption = Annotated[
     typer.Option(
         "--effort",
         metavar="ROLE=EFFORT",
-        help="One role's effort for this run, e.g. coder=high (repeatable) [default: msa.toml].",
+        help="One role's effort for this run, e.g. coder=high (repeatable) \\[default: msa.toml].",
     ),
 ]
 

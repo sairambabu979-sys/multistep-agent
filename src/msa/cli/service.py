@@ -38,7 +38,7 @@ tokens_app = typer.Typer(no_args_is_help=True, help="Issue and revoke API tokens
 @app.command()
 def worker(ctx: typer.Context, repo: Repo = Path("."), db: Db = None) -> None:
     """Drive runs on Temporal: host their workflows and execute their effects, journaling
-    every event to this state directory's journal ([temporal] in msa.toml)."""
+    every event to this state directory's journal (\\[temporal] in msa.toml)."""
     config = _temporal_needed(ctx)
     temporal = _temporal_module()
     journal = _journal_settings(ctx)
@@ -102,8 +102,8 @@ def tokens_revoke(ctx: typer.Context, name: str, db: Db = None) -> None:
 def serve(
     ctx: typer.Context,
     repo: Repo = Path("."),
-    host: Annotated[str | None, typer.Option(help="[default: msa.toml]")] = None,
-    port: Annotated[int | None, typer.Option(help="[default: msa.toml]")] = None,
+    host: Annotated[str | None, typer.Option(help="\\[default: msa.toml]")] = None,
+    port: Annotated[int | None, typer.Option(help="\\[default: msa.toml]")] = None,
     db: Db = None,
 ) -> None:
     """Serve the HTTP API for the runs in the state directory, and the repository."""
