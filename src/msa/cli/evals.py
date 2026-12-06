@@ -31,7 +31,7 @@ CorpusDir = Annotated[
 
 
 TaskIds = Annotated[
-    list[str] | None, typer.Option("--task", help="Only this task (repeatable) [default: all].")
+    list[str] | None, typer.Option("--task", help="Only this task (repeatable) \\[default: all].")
 ]
 
 
@@ -85,13 +85,14 @@ def eval_run(
     corpus: CorpusDir = Path("evals"),
     task: TaskIds = None,
     arm: Annotated[
-        list[str] | None, typer.Option("--arm", help="An arm to run (repeatable) [default: B, D].")
+        list[str] | None,
+        typer.Option("--arm", help="An arm to run (repeatable) \\[default: B, D]."),
     ] = None,
     out: Annotated[
         Path, typer.Option(help="Results directory; a rerun resumes it.", file_okay=False)
     ] = Path(".msa/evals"),
     budget_usd: Annotated[
-        float | None, typer.Option(min=0.000001, help="Per run [default: msa.toml].")
+        float | None, typer.Option(min=0.000001, help="Per run \\[default: msa.toml].")
     ] = None,
     repeats: Annotated[int, typer.Option(min=1, help="Runs per (task, arm).")] = 1,
     effort: EffortOption = None,

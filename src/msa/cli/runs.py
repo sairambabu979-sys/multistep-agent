@@ -88,7 +88,7 @@ def run_task(
     pref: Pref = None,
     run_id: Annotated[str | None, typer.Option(help="Defaults to run-<random>.")] = None,
     budget_usd: Annotated[
-        float | None, typer.Option(min=0.000001, help="[default: msa.toml]")
+        float | None, typer.Option(min=0.000001, help="\\[default: msa.toml]")
     ] = None,
     record: Annotated[
         Path | None,
@@ -166,10 +166,10 @@ def simulate(
         Profile.MIXED
     ),
     run_id: Annotated[str | None, typer.Option(help="Defaults to sim-<seed>-<random>.")] = None,
-    plan_gate: Annotated[PlanGate | None, typer.Option(help="[default: msa.toml]")] = None,
-    escalation: Annotated[Escalation | None, typer.Option(help="[default: msa.toml]")] = None,
+    plan_gate: Annotated[PlanGate | None, typer.Option(help="\\[default: msa.toml]")] = None,
+    escalation: Annotated[Escalation | None, typer.Option(help="\\[default: msa.toml]")] = None,
     budget_usd: Annotated[
-        float | None, typer.Option(min=0.000001, help="[default: msa.toml]")
+        float | None, typer.Option(min=0.000001, help="\\[default: msa.toml]")
     ] = None,
     quiet: Quiet = False,
     db: Db = None,
@@ -328,7 +328,7 @@ Resume = Annotated[
 
 By = Annotated[
     str | None,
-    typer.Option("--by", help="Who is answering, for the audit trail. [default: your login]"),
+    typer.Option("--by", help="Who is answering, for the audit trail. \\[default: your login]"),
 ]
 
 
@@ -403,7 +403,7 @@ def approve(
         PublishMode | None,
         typer.Option(
             help="For a release: local (the branch only), push, or pr (push and open a "
-            "pull request) [default: [publish].mode, else local]."
+            "pull request) \\[default: \\[publish].mode, else local]."
         ),
     ] = None,
     by: By = None,
@@ -413,7 +413,7 @@ def approve(
 ) -> None:
     """Answer a plan gate or a release: approve it, send it back, or stop the run. An
     approved release is committed to a local branch, then pushed, or pushed with a pull
-    request opened, as --publish or [publish].mode says (ADR-018)."""
+    request opened, as --publish or \\[publish].mode says (ADR-018)."""
     if reject is not None and abort is not None:
         raise _fail("--reject and --abort are alternatives")
     if publish is not None and (reject is not None or abort is not None):

@@ -23,7 +23,7 @@ from msa.cli.common import _fail, _journal_settings, _settings
 TemporalFlag = Annotated[
     bool,
     typer.Option(
-        "--temporal", help="Drive the run on Temporal ([temporal] in msa.toml): `msa worker`."
+        "--temporal", help="Drive the run on Temporal (\\[temporal] in msa.toml): `msa worker`."
     ),
 ]
 
