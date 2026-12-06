@@ -3,11 +3,15 @@
 All notable changes, generated from [Conventional Commits](https://www.conventionalcommits.org/)
 by [git-cliff](https://git-cliff.org). Regenerate with `make changelog`; do not edit by hand.
 
-## [Unreleased]
+## [0.1.1] - 2026-12-06
 
 ### Bug fixes
 
 - **cli:** print the bracketed help text Rich markup was dropping ([`2968bb9`](https://github.com/sairambabu979-sys/multistep-agent/commit/2968bb940b9270c6cd617ee53949d1cf3db66c16))
+
+### Documentation
+
+- **changelog:** regenerate ([`aac3659`](https://github.com/sairambabu979-sys/multistep-agent/commit/aac3659f57150828e7a370c3604a24dfc91abca9))
 
 ### Build and tooling
 

@@ -1,6 +1,6 @@
 [project]
 name = "multistep-agent"
-version = "0.1.0"
+version = "0.1.1"
 description = "A multistep coding agent orchestrated by a pure, event-sourced state machine."
 readme = "README.md"
 requires-python = ">=3.12"
