@@ -308,7 +308,9 @@ uv run msa pause <run>
 uv run msa resume <run>
 ```
 
-Every answer is recorded with who gave it (`--by`, your login by default).
+Every answer is recorded with who gave it: `--by`, else `$MSA_BY`, else your login. The
+`live run` workflow approves as `github:<login>`; set `MSA_BY=github:<your login>` to approve
+under the same name locally.
 
 ### The HTTP API
 
