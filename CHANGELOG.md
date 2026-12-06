@@ -5,6 +5,16 @@ by [git-cliff](https://git-cliff.org). Regenerate with `make changelog`; do not 
 
 ## [Unreleased]
 
+### Bug fixes
+
+- **cli:** print the bracketed help text Rich markup was dropping ([`2968bb9`](https://github.com/sairambabu979-sys/multistep-agent/commit/2968bb940b9270c6cd617ee53949d1cf3db66c16))
+
+### Build and tooling
+
+- bump the actions group with 5 updates ([`252a43d`](https://github.com/sairambabu979-sys/multistep-agent/commit/252a43dbb10d30d2f7b5ce7de10f193f3c438fbc))
+
+## [0.1.0] - 2026-12-04
+
 ### Features
 
 - **core:** M1 pure, event-sourced orchestrator state machine ([`ba94af4`](https://github.com/sairambabu979-sys/multistep-agent/commit/ba94af413dceed1c0a47b811031ce073587f4204))
@@ -136,6 +146,7 @@ by [git-cliff](https://git-cliff.org). Regenerate with `make changelog`; do not 
 - close the security gaps and M3, drop eval arms A and C, scope production to the CLI ([`335467a`](https://github.com/sairambabu979-sys/multistep-agent/commit/335467a4fe006a92589b8767e0e911cc7e1bcd2d))
 - **changelog:** regenerate ([`65fbc72`](https://github.com/sairambabu979-sys/multistep-agent/commit/65fbc72870bc5f7a9dc710a764d05d41f3608a6a))
 - **changelog:** regenerate ([`53d0229`](https://github.com/sairambabu979-sys/multistep-agent/commit/53d0229f82be9697e591c9999b91af60d2857908))
+- **changelog:** regenerate ([`56c0e72`](https://github.com/sairambabu979-sys/multistep-agent/commit/56c0e72e4a3175730a95c1b4936c4ecdca6f1b4e))
 
 ### Tests
 
