@@ -95,10 +95,11 @@ def test_a_command_runs_locked_down(root: Root, monkeypatch: pytest.MonkeyPatch)
         ("--memory", "2g"),
         ("--memory-swap", "2g"),
         ("--pids-limit", "64"),
-        ("--tmpfs", "/tmp:rw,nosuid,nodev,size=64m"),
+        ("--tmpfs", "/tmp:rw,exec,nosuid,nodev,size=64m"),
         ("--mount", f"type=bind,src={where},dst={where}"),
         ("--workdir", where),
         ("--env", "HOME=/tmp"),
+        ("--env", "USER=msa"),
     ]:
         assert value in values(args, flag), (flag, value, values(args, flag))
     for flag in ("--network", "--user", "--cpus", "--memory", "--workdir"):
