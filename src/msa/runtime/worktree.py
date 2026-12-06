@@ -133,7 +133,7 @@ class RunWorktree:
             shutil.rmtree(self.path)
         await git(self.repo, "worktree", "prune")
         commit = (
-            await git(self.repo, "commit-tree", base, "-m", "msa: run base", identity=True)
+            await git(self.repo, "commit-tree", base, "-m", "chore(msa): run base", identity=True)
         ).strip()
         await git(self.repo, "worktree", "add", "--detach", str(self.path), commit)
 
