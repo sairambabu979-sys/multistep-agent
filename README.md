@@ -216,6 +216,38 @@ The four gates are not negotiable: a security finding goes straight to rework. N
 approve, rule, unblock or resume anything: the core refuses any `agent:` principal. Time
 spent waiting on a person does not count against the run's wall clock.
 
+## Install
+
+It is not on PyPI yet. Until the first release there, install the command from GitHub with
+[uv](https://docs.astral.sh/uv/) (Python 3.12 or newer):
+
+```text
+uv tool install git+https://github.com/sairambabu979-sys/multistep-agent
+```
+
+Then, in the directory you will run it from, write a settings file fitted to the repository
+you want it to work on:
+
+```text
+msa config init --repo path/to/repo
+```
+
+`--repo` points the sandbox at the repository's own `.venv`, and turns on only the static
+checks (ruff, the format check, mypy) that its committed code passes today. A check the code
+already fails would fail every run, whatever the agents did. It runs them on a copy of the
+last commit, so nothing is written into your checkout. What the repository needs:
+
+- **git,** with at least one commit. Runs work in worktrees under `.msa/`, never in your
+  checkout.
+- **Python, with a `.venv`** holding its dependencies and pytest. Agent commands run without
+  network, so nothing can be installed during a run. Without a `.venv`, set
+  `[sandbox].launcher` in `msa.toml` to the Python that has them.
+- **Tests pytest can run.** The Tester adds acceptance tests under `tests/acceptance/`.
+
+For a repository you do not trust, use the container backend (below). `msa config check`
+shows what the file configures. `msa run` needs `ANTHROPIC_API_KEY`, and spends real money,
+up to `[limits].budget_usd` per run ($5 by default).
+
 ## Try it
 
 Requires [uv](https://docs.astral.sh/uv/). Preference commands also require
