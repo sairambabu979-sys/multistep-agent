@@ -56,6 +56,7 @@ demo:     ## Simulate a run against stub executors, then list the journal
 	uv run msa simulate --seed 11
 	uv run msa runs
 
-docs:     ## Regenerate generated docs: the state diagram and the msa.toml schema
+docs:     ## Regenerate generated files: the state diagram, the msa.toml schema and the starter
 	uv run msa fsm diagram --output docs/fsm.md
 	uv run msa config schema --output schemas/msa.schema.json
+	tail -n +2 msa.toml > src/msa/starter.toml
