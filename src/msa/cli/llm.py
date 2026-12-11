@@ -9,7 +9,7 @@ from typing import Annotated
 import typer
 
 from msa.cli import common
-from msa.cli.common import _fail, _settings, _usd
+from msa.cli.common import NO_SETTINGS, _fail, _settings, _usd
 from msa.config import MsaConfig
 from msa.llm.cassette import CassetteClient, CassetteMiss
 from msa.llm.client import MessagesClient
@@ -52,7 +52,7 @@ def llm_ping(
         raise _fail("--record and --replay cannot be combined")
     settings = _settings(ctx)
     if settings is None:
-        raise _fail("msa llm ping needs msa.toml: model ids and prices live there")
+        raise _fail(f"msa llm ping needs msa.toml: model ids and prices live there; {NO_SETTINGS}")
     try:
         report = asyncio.run(_ping(settings, record, replay))
     except InvocationError as exc:

@@ -10,6 +10,8 @@ Arms (PLAN §11). Only B and D exist so far:
 
 - **B**: Planner, Coder, Tester and every gate; the Reviewer is the pass-through stand-in.
 - **D**: B plus the Reviewer, negotiation and arbitration: the full system.
+- **CC**: none of it: Claude Code alone on the same task, model, budget and hidden tests
+  (``msa.evals.claude_code``), for the README's comparison. The decision rule ignores it.
 - A (no Tester) and C (the author must accept every finding) need runtime changes first.
 
 Results are appended to ``results.jsonl`` one line per run as each finishes, so an eval that
@@ -40,6 +42,7 @@ from msa.config import MsaConfig
 from msa.core.ids import RunId
 from msa.core.state import RunState
 from msa.core.values import Escalation, Phase
+from msa.evals import claude_code
 from msa.evals.corpus import Task, export_tree, materialize
 from msa.evals.scoring import hidden_tests
 from msa.llm.client import MessagesClient
@@ -50,10 +53,11 @@ from msa.runtime.clock import SystemClock
 from msa.runtime.journal import SqliteJournal
 from msa.runtime.review import FINDINGS, ROUNDS, RULINGS
 
-Arm = Literal["B", "D"]
+Arm = Literal["B", "D", "CC"]
 ARMS: dict[str, str] = {
     "B": "Planner, Coder, Tester and every gate, no Reviewer",
     "D": "B plus the Reviewer, negotiation and arbitration (the full system)",
+    claude_code.ARM: claude_code.DESCRIPTION,
 }
 UNBUILT = {
     "A": "arm A (no Tester) needs UNIT_TESTING to accept a run without acceptance tests",
@@ -119,7 +123,9 @@ def arm_config(settings: MsaConfig, arm: str, budget_usd: float) -> MsaConfig:
     if arm in UNBUILT:
         raise ArmUnavailable(UNBUILT[arm])
     if arm not in ARMS:
-        raise ArmUnavailable(f"no arm {arm!r}: the arms are A, B, C and D")
+        raise ArmUnavailable(f"no arm {arm!r}: the arms are A, B, C, D and CC")
+    if arm == claude_code.ARM and (why := claude_code.unavailable()) is not None:
+        raise ArmUnavailable(why)
     limits = settings.limits.model_copy(
         update={"escalation": Escalation.ARBITER, "budget_usd": budget_usd}
     )
@@ -344,15 +350,26 @@ async def run_all(
                     name = f"{task.id}-{arm}-{repeat}"
                     if attempts[key]:  # a fresh directory; the errored attempt's stays
                         name += f"-attempt{attempts[key] + 1}"
-                    result = await run_one(
-                        task,
-                        arm,
-                        settings,
-                        out / "runs" / name,
-                        client_factory,
-                        budget_usd=budget_usd,
-                        repeat=repeat,
-                    )
+                    if arm == claude_code.ARM:
+                        result = Result.model_validate(
+                            await claude_code.run_claude_code(
+                                task,
+                                arm_config(settings, arm, budget_usd),
+                                out / "runs" / name,
+                                budget_usd=budget_usd,
+                                repeat=repeat,
+                            )
+                        )
+                    else:
+                        result = await run_one(
+                            task,
+                            arm,
+                            settings,
+                            out / "runs" / name,
+                            client_factory,
+                            budget_usd=budget_usd,
+                            repeat=repeat,
+                        )
                     with results_path.open("a", encoding="utf-8") as sink:
                         sink.write(json.dumps(result.model_dump(mode="json")) + "\n")
                     attempts[key] += 1

@@ -193,6 +193,24 @@ jobs:
       - name: The README quickstart, as written
         run: python3 scripts/quickstart_check.py
 
+  wheel:
+    # The package as a user gets it: build the wheel, install it into a fresh virtual
+    # environment, and from an empty git repository elsewhere run msa version, config init,
+    # config check, simulate and replay. Catches a file the wheel leaves out, or a command
+    # that only works from a clone.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        with:
+          python-version: "3.13"
+          enable-cache: false
+
+      - name: Build, install and use the wheel
+        run: python3 scripts/wheel_check.py
+
   audit:
     # Known vulnerabilities in every locked Python dependency (dev tools and extras too),
     # from PyPI's advisory data. The workbench's npm dependencies are audited in `web`.
