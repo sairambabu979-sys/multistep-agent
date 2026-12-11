@@ -463,6 +463,15 @@ uv run msa eval report .msa/evals          # the metrics, and what the rule deci
 - **Arms.** B is every stage, with the Reviewer as a pass-through stand-in. D is the full
   system. PLAN §11's arms A (no Tester) and C (the author must accept every finding)
   were dropped: the registered rule compares D with B.
+- **Arm CC: Claude Code alone.** `--arm CC` runs Claude Code headless (`claude -p --bare`)
+  on the same task text, a fresh copy of the same repository, the same model and the same
+  budget per run, then scores what it left in the working tree with the same hidden tests.
+  It needs Claude Code installed (or `$MSA_CLAUDE` set to it); the eval workflow installs
+  a pinned version when CC is among its arms. The report shows it as a column beside B and
+  D; `decision.toml` does not judge it, so the comparison is read by a person. What is not
+  equal, so it is read fairly: Claude Code's commands have network and AEGIS's do not, it
+  runs at its own effort, its spend is its own estimate, and a trap task is judged from its
+  final message since it writes no plan (`src/msa/evals/claude_code.py`).
 - **What report measures.**
   - Per arm: resolve rate (overall and by kind), cost per resolved task, wall clock,
     revisions, negotiation rounds, a false-blocker proxy, PLAN §4's degenerate-negotiation

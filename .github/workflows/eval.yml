@@ -8,8 +8,9 @@ name: eval
 # decision rule (evals/decision.toml, registered before the first run; the report applies
 # it) needs 54 results per arm on the 18 tasks to resolve.
 #
-# Arms: B (every stage, no Reviewer) and D (the full system). A and C were dropped (PLAN
-# §11); msa eval run refuses them before spending.
+# Arms: B (every stage, no Reviewer), D (the full system) and CC (Claude Code alone, on the
+# same tasks, model, budget per run and hidden tests). A and C were dropped (PLAN §11); msa
+# eval run refuses them before spending. CC installs Claude Code at a pinned version first.
 #
 # Agent commands and the hidden tests run without network, and must: the settings say
 # isolate_network = "always" (scripts/live_run_settings.sh).
@@ -17,7 +18,7 @@ on:
   workflow_dispatch:
     inputs:
       arms:
-        description: Arms, comma separated (B and D exist)
+        description: Arms, comma separated (B, D and CC exist)
         required: true
         default: "B,D"
       tasks:
@@ -77,10 +78,14 @@ jobs:
           if not 0 < budget <= 20: fail(f"budget_usd must be above 0 and at most 20, not {budget}")
           if not 0 < total <= 200: fail(f"max_total_usd must be above 0 and at most 200, not {total}")
           if os.environ["REPEATS"] not in ("1", "2", "3"): fail("repeats must be 1, 2 or 3")
-          if not re.fullmatch(r"[A-Z](,[A-Z])*", os.environ["ARMS"]): fail("arms: letters, comma separated")
+          if not re.fullmatch(r"[A-Z]+(,[A-Z]+)*", os.environ["ARMS"]): fail("arms: capital letters, comma separated")
           if not re.fullmatch(r"([a-z0-9-]+(,[a-z0-9-]+)*)?", os.environ["TASKS"]): fail("tasks: ids, comma separated")
           PY
           echo "OUT=$RUNNER_TEMP/eval" >> "$GITHUB_ENV"
+
+      - name: Claude Code (arm CC only, at a pinned version)
+        if: contains(format(',{0},', inputs.arms), ',CC,')
+        run: npm install -g @anthropic-ai/claude-code@2.1.332 && claude --version
 
       - name: Network namespaces (agent commands and hidden tests get no network)
         run: scripts/allow_network_namespaces.sh

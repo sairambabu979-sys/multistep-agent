@@ -86,7 +86,7 @@ def eval_run(
     task: TaskIds = None,
     arm: Annotated[
         list[str] | None,
-        typer.Option("--arm", help="An arm to run (repeatable) \\[default: B, D]."),
+        typer.Option("--arm", help="An arm to run (repeatable): B, D or CC \\[default: B, D]."),
     ] = None,
     out: Annotated[
         Path, typer.Option(help="Results directory; a rerun resumes it.", file_okay=False)

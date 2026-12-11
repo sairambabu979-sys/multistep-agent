@@ -62,3 +62,13 @@ def test_agent_commands_and_hidden_tests_run_without_network() -> None:
     assert "Network namespaces (agent commands and hidden tests get no network)" in names
     settings = steps(workflow()["jobs"]["eval"])["Settings for this eval"]["run"]
     assert "scripts/live_run_settings.sh" in settings  # isolate_network = "always"
+
+
+def test_claude_code_is_installed_only_for_arm_cc_at_a_pinned_version() -> None:
+    names = list(steps(workflow()["jobs"]["eval"]))
+    step = steps(workflow()["jobs"]["eval"])["Claude Code (arm CC only, at a pinned version)"]
+    assert step["if"] == "contains(format(',{0},', inputs.arms), ',CC,')"
+    assert "@anthropic-ai/claude-code@2.1.332" in step["run"]  # a version, not "latest"
+    assert names.index("Claude Code (arm CC only, at a pinned version)") < names.index(
+        "The eval (real model)"
+    )

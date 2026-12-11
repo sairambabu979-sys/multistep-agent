@@ -110,8 +110,9 @@ you set it up every time:
 | Speed and flexibility | Much better | Slower: every stage, every revision |
 | Measured on the same tasks | Not yet | Not yet |
 
-A head-to-head on the eval's 20 tasks, scored by the same hidden tests, is the planned way to
-fill in the last row.
+The last row is built but not yet run: `msa eval run --arm CC` puts Claude Code alone through
+the eval's 20 tasks with the same model and budget, scored by the same hidden tests
+([how it differs](docs/guide.md#the-eval-plan-11)).
 
 ## Install
 
