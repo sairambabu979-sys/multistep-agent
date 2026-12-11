@@ -60,3 +60,4 @@ docs:     ## Regenerate generated files: the state diagram, the msa.toml schema 
 	uv run msa fsm diagram --output docs/fsm.md
 	uv run msa config schema --output schemas/msa.schema.json
 	tail -n +2 msa.toml > src/msa/starter.toml
+	python3 scripts/demo_svg.py
