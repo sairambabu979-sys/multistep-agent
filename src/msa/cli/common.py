@@ -76,7 +76,7 @@ class Timeline(Observer):
     """Prints one line per committed transition."""
 
     def __init__(self) -> None:
-        typer.echo(f"{'seq':>5}  {'transition':<34}{'event':<28}issues")
+        typer.echo(f"{'seq':>5}  {'transition':<38}{'event':<28}issues")
 
     def after_commit(self, event: AnyEvent, step: Step) -> None:
         edge = step.edge
