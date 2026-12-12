@@ -53,6 +53,9 @@ Run = Annotated[str, typer.Argument(help="Run id (see `msa runs`).")]
 Quiet = Annotated[bool, typer.Option("--quiet", "-q", help="No per-event timeline.")]
 
 
+NO_SETTINGS = "write one with `msa config init`"
+
+
 def _fail(message: str) -> typer.Exit:
     typer.echo(f"error: {message}", err=True)
     return typer.Exit(code=1)
@@ -73,14 +76,14 @@ class Timeline(Observer):
     """Prints one line per committed transition."""
 
     def __init__(self) -> None:
-        typer.echo(f"{'seq':>5}  {'transition':<34}{'event':<28}issues")
+        typer.echo(f"{'seq':>5}  {'transition':<38}{'event':<28}issues")
 
     def after_commit(self, event: AnyEvent, step: Step) -> None:
         edge = step.edge
         source = edge.source.name if edge.source else "START"
         arrow = f"{source} -> {edge.target.name}"
         issued = ", ".join(e.command.kind for e in step.effects) or "-"
-        typer.echo(f"{step.state.seq:>5}  {arrow:<34}{edge.event:<28}{issued}")
+        typer.echo(f"{step.state.seq:>5}  {arrow:<37} {edge.event:<28}{issued}")
 
 
 @app.callback()
@@ -237,7 +240,7 @@ def _with_efforts(settings: MsaConfig | None, effort: list[str] | None, command:
     """msa.toml with any --effort applied. The run journals each role's effort
     (``LiveEnvironment.efforts``), so a resume keeps it (README: "Comparing effort levels")."""
     if settings is None:
-        raise _fail(f"{command} needs msa.toml: model ids and prices live there")
+        raise _fail(f"{command} needs msa.toml: model ids and prices live there; {NO_SETTINGS}")
     try:
         return settings.with_efforts(parse_efforts(effort or ()))
     except ConfigError as exc:

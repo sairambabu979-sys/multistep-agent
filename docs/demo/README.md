@@ -47,7 +47,11 @@ edited `receiving.py` and before its final answer. The run resumes from the jour
 
 ```bash
 MSA_UPDATE_DEMO=1 uv run pytest tests/integration/test_demo.py
+python3 scripts/demo_svg.py
 ```
+
+The second command redraws [`run.svg`](run.svg), the README's animated picture of this
+timeline; a unit test fails if it falls behind.
 
 Hashes, digests and timings differ from run to run, so these files are not compared with
 anything. The test's assertions are the check; the snapshot is for reading.

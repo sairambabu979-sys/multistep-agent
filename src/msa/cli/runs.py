@@ -15,6 +15,7 @@ import typer
 from pydantic import ValidationError
 
 from msa.cli.common import (
+    NO_SETTINGS,
     Db,
     EffortOption,
     Pref,
@@ -256,7 +257,9 @@ def _resume_live(
 ) -> RunState:
     settings = _settings(ctx)
     if settings is None:
-        raise _fail("resuming a live run needs msa.toml: model ids and prices live there")
+        raise _fail(
+            f"resuming a live run needs msa.toml: model ids and prices live there; {NO_SETTINGS}"
+        )
     try:
         live_environment = LiveEnvironment.model_validate(environment)
     except ValidationError as exc:
@@ -533,7 +536,7 @@ def publish_again(
                 raise republish.CannotPublish(why)
             settings = _settings(ctx)
             if settings is None:
-                raise _fail("msa publish needs msa.toml: [publish] lives there")
+                raise _fail(f"msa publish needs msa.toml: [publish] lives there; {NO_SETTINGS}")
             files = RunFiles.for_run(Path(environment.state_dir), rid)
             done = asyncio.run(
                 republish.republish(

@@ -7,7 +7,14 @@ requires-python = ">=3.12"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "sairambabu979-sys" }]
+keywords = ["agent", "coding-agent", "llm", "claude", "code-review", "event-sourcing"]
 classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+    "Topic :: Software Development :: Quality Assurance",
     "Programming Language :: Python :: 3 :: Only",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
@@ -25,6 +32,12 @@ dependencies = [
     "typer>=0.16",
     "uvicorn>=0.32",
 ]
+
+[project.urls]
+Homepage = "https://github.com/sairambabu979-sys/multistep-agent"
+Documentation = "https://github.com/sairambabu979-sys/multistep-agent#readme"
+Changelog = "https://github.com/sairambabu979-sys/multistep-agent/blob/main/CHANGELOG.md"
+Issues = "https://github.com/sairambabu979-sys/multistep-agent/issues"
 
 [project.scripts]
 msa = "msa.cli:main"
