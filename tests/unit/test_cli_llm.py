@@ -138,9 +138,23 @@ def test_a_corrupt_cassette_is_reported(tmp_path: Path) -> None:
     assert "cassette version 0 is unsupported" in result.output
 
 
-def test_the_live_client_is_built_from_the_settings() -> None:
+def test_the_live_client_is_built_from_the_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
     live = common._live_client(config())  # the seam the other tests stub
     try:
         assert isinstance(live, AnthropicMessages)
     finally:
         asyncio.run(live.aclose())
+
+
+def test_without_credentials_msa_run_stops_before_the_run_starts(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))  # no ant profile either
+    db = tmp_path / "state" / "journal.db"
+    result = msa("run", "--task", "add a flag", "--repo", str(tmp_path), "--db", str(db))
+    assert result.exit_code == 1
+    assert "no API credentials: set ANTHROPIC_API_KEY" in result.output
+    assert "planning" not in result.output.lower()

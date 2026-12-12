@@ -116,6 +116,12 @@ class AnthropicMessages:
             http_client=http_client,
         )
 
+    @property
+    def has_credentials(self) -> bool:
+        """Whether the SDK found any credential (key, token or profile) when it was built."""
+        c = self._client
+        return any(v is not None for v in (c.api_key, c.auth_token, c.credentials))
+
     @classmethod
     def from_config(cls, config: MsaConfig, **overrides: Any) -> AnthropicMessages:
         api = config.api

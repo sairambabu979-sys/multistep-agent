@@ -130,7 +130,13 @@ def _journal(ctx: typer.Context, db: Path | None) -> SqlJournal:
 
 
 def _live_client(settings: MsaConfig) -> AnthropicMessages:
-    return AnthropicMessages.from_config(settings)
+    client = AnthropicMessages.from_config(settings)
+    if not client.has_credentials:  # fail before a run starts, not at its first model call
+        raise _fail(
+            "no API credentials: set ANTHROPIC_API_KEY, or configure an ant profile "
+            "(--replay runs offline without one)"
+        )
+    return client
 
 
 Repo = Annotated[
