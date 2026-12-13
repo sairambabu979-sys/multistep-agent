@@ -7,6 +7,11 @@ before ``runs``'.
 
 from __future__ import annotations
 
+import inspect
+import re
+
+import typer
+
 from msa.cli.service import tokens_app
 
 # isort: split
@@ -29,6 +34,20 @@ app.add_typer(skills_app, name="skills")
 app.add_typer(tokens_app, name="tokens")
 app.add_typer(policy_app, name="policy")
 app.add_typer(eval_app, name="eval")
+
+
+def _unwrap(group: typer.Typer) -> None:
+    """Typer's Rich help keeps a docstring's line breaks and then wraps again to the
+    terminal, so join each paragraph's lines and let it wrap once."""
+    for command in group.registered_commands:
+        if doc := command.help or inspect.getdoc(command.callback):
+            command.help = re.sub(r"(?<!\n)\n(?!\n)", " ", doc)
+    for sub in group.registered_groups:
+        if sub.typer_instance is not None:
+            _unwrap(sub.typer_instance)
+
+
+_unwrap(app)
 
 
 def main() -> None:

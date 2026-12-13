@@ -71,3 +71,14 @@ def test_bracketed_help_text_is_printed() -> None:
 
     assert "--host <str> [default: msa.toml]" in _rendered("serve")
     assert "Only this task (repeatable) [default: all]." in _rendered("eval", "run")
+
+
+def test_help_paragraphs_have_no_hard_line_breaks() -> None:
+    """Rich keeps a single newline, then wraps again: a docstring wrapped at 90 columns
+    printed as ragged half-lines on an 80-column terminal."""
+    broken = [
+        (path, text)
+        for path, text in _help_texts()
+        if any("\n" in paragraph for paragraph in text.split("\n\n"))
+    ]
+    assert broken == []
