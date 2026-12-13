@@ -8,7 +8,6 @@ before ``runs``'.
 from __future__ import annotations
 
 import inspect
-import re
 
 import typer
 
@@ -36,13 +35,32 @@ app.add_typer(policy_app, name="policy")
 app.add_typer(eval_app, name="eval")
 
 
+def _unwrap_paragraphs(text: str) -> str:
+    return "\n\n".join(  # a \b paragraph keeps its lines, as in Click
+        p if p.startswith("\b") else p.replace("\n", " ") for p in text.split("\n\n")
+    )
+
+
+def _unwrap_doc(help_text: object, callback: object) -> str | None:
+    doc = help_text if isinstance(help_text, str) else inspect.getdoc(callback)
+    return _unwrap_paragraphs(doc) if doc else None
+
+
 def _unwrap(group: typer.Typer) -> None:
     """Typer's Rich help keeps a docstring's line breaks and then wraps again to the
     terminal, so join each paragraph's lines and let it wrap once."""
+    if isinstance(group.info.help, str):
+        group.info.help = _unwrap_paragraphs(group.info.help)
+    if (cb := group.registered_callback) is not None and (
+        unwrapped := _unwrap_doc(cb.help, cb.callback)
+    ):
+        cb.help = unwrapped
     for command in group.registered_commands:
-        if doc := command.help or inspect.getdoc(command.callback):
-            command.help = re.sub(r"(?<!\n)\n(?!\n)", " ", doc)
+        if unwrapped := _unwrap_doc(command.help, command.callback):
+            command.help = unwrapped
     for sub in group.registered_groups:
+        if isinstance(sub.help, str):
+            sub.help = _unwrap_paragraphs(sub.help)
         if sub.typer_instance is not None:
             _unwrap(sub.typer_instance)
 

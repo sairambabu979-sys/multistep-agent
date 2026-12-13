@@ -158,3 +158,44 @@ def test_without_credentials_msa_run_stops_before_the_run_starts(
     assert result.exit_code == 1
     assert "no API credentials: set ANTHROPIC_API_KEY" in result.output
     assert "planning" not in result.output.lower()
+    assert not db.exists()  # nothing journaled, not even an empty database
+
+
+def test_msa_run_preflight_closes_live_client_and_skips_replay(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    class TrackingClient(fake.ScriptedClient):
+        closed = False
+
+        async def aclose(self) -> None:
+            self.closed = True
+
+    client = TrackingClient()
+    monkeypatch.setattr(common, "_live_client", lambda _: client)
+    monkeypatch.setattr(common, "container_problem", lambda _: "no container")
+    db = tmp_path / "state" / "journal.db"
+
+    live = msa("run", "--task", "add a flag", "--repo", str(tmp_path), "--db", str(db))
+    assert live.exit_code == 1
+    assert "no container" in live.output
+    assert client.closed
+
+    def unreachable(_: MsaConfig) -> fake.ScriptedClient:
+        raise AssertionError("replay must not build a live client")
+
+    monkeypatch.setattr(common, "_live_client", unreachable)
+    cassette = tmp_path / "c.json"
+    cassette.write_text("{}", encoding="utf-8")
+    replayed = msa(
+        "run",
+        "--task",
+        "add a flag",
+        "--repo",
+        str(tmp_path),
+        "--db",
+        str(db),
+        "--replay",
+        str(cassette),
+    )
+    assert replayed.exit_code == 1
+    assert "no container" in replayed.output

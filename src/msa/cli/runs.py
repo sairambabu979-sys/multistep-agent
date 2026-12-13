@@ -14,6 +14,7 @@ from typing import Annotated, Any
 import typer
 from pydantic import ValidationError
 
+from msa.cli import common
 from msa.cli.common import (
     NO_SETTINGS,
     Db,
@@ -147,6 +148,8 @@ def run_task(
         live = environment.model_dump(mode="json")
         _start_on_temporal(ctx, rid, environment.task_digest, limits, live, clock="system")
         return
+    if replay is None:  # no credentials: stop before the journal is even created
+        asyncio.run(common._live_client(settings).aclose())
     url, schema = _journal_url(settings.journal, db), settings.journal.schema_name
     with open_journal(journal_path, url, schema=schema) as journal:
         try:
