@@ -3,7 +3,7 @@
 All notable changes, generated from [Conventional Commits](https://www.conventionalcommits.org/)
 by [git-cliff](https://git-cliff.org). Regenerate with `make changelog`; do not edit by hand.
 
-## [Unreleased]
+## [0.2.0] - 2026-12-14
 
 ### Features
 
@@ -27,6 +27,11 @@ by [git-cliff](https://git-cliff.org). Regenerate with `make changelog`; do not 
 - **readme:** install with uv tool, and what a repository needs ([`1627fa6`](https://github.com/sairambabu979-sys/multistep-agent/commit/1627fa672a149523d0b95afa33e1ec82a50db21b))
 - **demo:** an animated picture of the definition-of-done run ([`e86bbc7`](https://github.com/sairambabu979-sys/multistep-agent/commit/e86bbc7fc3975d36edebdfa2013164fe7cba805d))
 - **readme:** a one-screen showcase, with the reference moved to docs ([`4f1d2fe`](https://github.com/sairambabu979-sys/multistep-agent/commit/4f1d2fe9dae4e99589c40ee1b872a130b6a4dd5f))
+- **changelog:** regenerate ([`49f15a7`](https://github.com/sairambabu979-sys/multistep-agent/commit/49f15a7b4e4ffcdc5b03fe20744f0b0e130a553c))
+
+### Tests
+
+- one helper for an environment without credentials ([`7c3b0fb`](https://github.com/sairambabu979-sys/multistep-agent/commit/7c3b0fbf3de652fdcd8f9e2b16c03021ed7c5e03))
 
 ### Build and tooling
 
