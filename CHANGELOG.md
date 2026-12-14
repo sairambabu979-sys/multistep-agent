@@ -8,15 +8,32 @@ by [git-cliff](https://git-cliff.org). Regenerate with `make changelog`; do not 
 ### Features
 
 - **cli:** name the approver with MSA_BY, and say so when no login name exists ([`915ec2c`](https://github.com/sairambabu979-sys/multistep-agent/commit/915ec2c2d57382d5d4322a269b6ef166ac518cb5))
+- **cli:** msa config init writes a starter msa.toml, fitted to a repository with --repo ([`fa19c8b`](https://github.com/sairambabu979-sys/multistep-agent/commit/fa19c8b13c90f6eaf9a7492c21473e276b7c2b24))
+- **eval:** arm CC, Claude Code alone on the same tasks ([`6c781a7`](https://github.com/sairambabu979-sys/multistep-agent/commit/6c781a78d2446c7795a666a06c50c01a2d7b773d))
 
 ### Bug fixes
 
 - **sandbox:** let containers run scripts from /tmp and give them a login name ([`604a4b9`](https://github.com/sairambabu979-sys/multistep-agent/commit/604a4b91d8d11c702c29959317e6835d6feb99e6))
 - **worktree:** give the run base commit a conventional subject ([`78ba5c4`](https://github.com/sairambabu979-sys/multistep-agent/commit/78ba5c4a2066869632eb5e758906fc8058c5f6b4))
+- **cli:** align simulate's header with its rows ([`e7ad1cc`](https://github.com/sairambabu979-sys/multistep-agent/commit/e7ad1cc74608a94030756d8b1043b723a44ab4e2))
+- **cli:** stop before a run without credentials, and unwrap help paragraphs ([`a3d32ac`](https://github.com/sairambabu979-sys/multistep-agent/commit/a3d32acb0d53271c79def0884fda835cd887772d))
+- **cli:** preflight credentials before journaling and unwrap group help ([`b2f6bcd`](https://github.com/sairambabu979-sys/multistep-agent/commit/b2f6bcd904a05cc6748803f9d8a4089ba5595bd9))
+- **cli:** stop msa eval run before its first run when there are no credentials ([`a330218`](https://github.com/sairambabu979-sys/multistep-agent/commit/a330218ad6d612cba911af616f4d1f6a0b607720))
 
 ### Documentation
 
 - name the approver with MSA_BY ([`bd0f9b8`](https://github.com/sairambabu979-sys/multistep-agent/commit/bd0f9b8e65c117f45175b919559a8a84aa4b302f))
+- **changelog:** regenerate ([`f45a677`](https://github.com/sairambabu979-sys/multistep-agent/commit/f45a677f79408d7191234a90f7d6452d87ae421c))
+- **readme:** install with uv tool, and what a repository needs ([`1627fa6`](https://github.com/sairambabu979-sys/multistep-agent/commit/1627fa672a149523d0b95afa33e1ec82a50db21b))
+- **demo:** an animated picture of the definition-of-done run ([`e86bbc7`](https://github.com/sairambabu979-sys/multistep-agent/commit/e86bbc7fc3975d36edebdfa2013164fe7cba805d))
+- **readme:** a one-screen showcase, with the reference moved to docs ([`4f1d2fe`](https://github.com/sairambabu979-sys/multistep-agent/commit/4f1d2fe9dae4e99589c40ee1b872a130b6a4dd5f))
+
+### Build and tooling
+
+- build the wheel, install it and use it outside the repository ([`fd60146`](https://github.com/sairambabu979-sys/multistep-agent/commit/fd60146001fe48efe478497bad829cc976b3fb4f))
+- **release:** publish to PyPI from a version tag, with trusted publishing ([`c8dcd14`](https://github.com/sairambabu979-sys/multistep-agent/commit/c8dcd14a5b172708d853206750bf1d336ac1dfee))
+- project URLs, keywords and classifiers for the PyPI page ([`7770a18`](https://github.com/sairambabu979-sys/multistep-agent/commit/7770a18c28721b31fa59c5a4ed024514937c4b3f))
+- bump the actions group across 1 directory with 2 updates ([`3734de9`](https://github.com/sairambabu979-sys/multistep-agent/commit/3734de995ab0cfe25988744d86b312a295b2cfb4))
 
 ## [0.1.1] - 2026-12-06
 

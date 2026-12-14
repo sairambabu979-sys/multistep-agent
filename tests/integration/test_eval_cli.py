@@ -91,6 +91,7 @@ def test_run_refuses_an_unbuilt_arm_before_spending(arm: str, tmp_path: Path) ->
 
 def test_run_then_report(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("MSA_USER_PREFERENCES", str(tmp_path / "no-user-layer.yaml"))
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")  # passes the preflight; never sent
     monkeypatch.setattr(common, "_client", scripts(GOOD))
     out = tmp_path / "results"
     ran = CliRunner().invoke(
@@ -140,6 +141,7 @@ def test_an_effort_given_for_one_eval_reaches_every_request_and_every_record(
         made.append(client := factory(settings, environment))
         return client
 
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")  # passes the preflight; never sent
     monkeypatch.setattr(common, "_client", recording)
     out = tmp_path / "results"
     ran = CliRunner().invoke(

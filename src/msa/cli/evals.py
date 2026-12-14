@@ -14,6 +14,7 @@ import typer
 from msa.cli import common
 from msa.cli.common import EffortOption, _fail, _settings, _with_efforts
 from msa.config import SandboxConfig
+from msa.evals import claude_code
 from msa.evals import corpus as eval_corpus
 from msa.evals import report as eval_report
 from msa.evals import runner as eval_runner
@@ -110,6 +111,9 @@ def eval_run(
             eval_runner.arm_config(settings, name, per_run)
     except eval_runner.ArmUnavailable as exc:
         raise _fail(str(exc)) from exc
+    if set(arms) - {claude_code.ARM}:  # arm CC signs in through the claude CLI
+        # no credentials: stop here, not with two errored attempts recorded per run
+        asyncio.run(common._live_client(settings).aclose())
     planned = len(tasks) * len(arms) * repeats
     typer.echo(
         f"{planned} run(s), each capped at ${per_run:.2f} (one that errors is tried once "
