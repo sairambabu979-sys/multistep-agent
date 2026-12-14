@@ -79,6 +79,60 @@ def test_help_paragraphs_have_no_hard_line_breaks() -> None:
     broken = [
         (path, text)
         for path, text in _help_texts()
-        if any("\n" in paragraph for paragraph in text.split("\n\n"))
+        if any("\n" in p and not p.startswith("\b") for p in text.split("\n\n"))
     ]
     assert broken == []
+
+
+def test_unwrap_preserves_literal_blocks_and_unwraps_group_help() -> None:
+    plain_group = typer.Typer(help="First group line\nsecond group line.")
+
+    @plain_group.command()
+    def noop() -> None:
+        """No-op."""
+
+    cb_group = typer.Typer()
+
+    @cb_group.callback()
+    def _group() -> None:
+        """Callback line\ncontinued."""
+
+    @cb_group.command()
+    def cb_cmd() -> None:
+        """No-op."""
+
+    sub = typer.Typer()
+
+    @sub.command()
+    def cmd() -> None:
+        """Prose line one
+        prose line two.
+
+        \b
+        literal one
+        literal two
+        """
+
+    root = typer.Typer()
+    root.add_typer(plain_group, name="plain")
+    root.add_typer(cb_group, name="cb")
+    root.add_typer(sub, name="sub", help="Short\nsummary.")
+    cli._unwrap(root)
+
+    def plain_output(*args: str) -> str:
+        result = runner.invoke(root, [*args, "--help"], env={"COLUMNS": "120"})
+        assert result.exit_code == 0, result.output
+        return Text.from_ansi(result.output).plain
+
+    root_help = plain_output()
+    assert "First group line second group line." in root_help
+    assert "Callback line continued." in root_help
+    assert "Short summary." in root_help
+    assert "First group line second group line." in plain_output("plain")
+    assert "Callback line continued." in plain_output("cb")
+    assert "Short summary." in plain_output("sub")
+
+    cmd_help = plain_output("sub", "cmd")
+    assert "Prose line one prose line two." in cmd_help
+    assert any(line.strip() == "literal one" for line in cmd_help.splitlines())
+    assert any(line.strip() == "literal two" for line in cmd_help.splitlines())
