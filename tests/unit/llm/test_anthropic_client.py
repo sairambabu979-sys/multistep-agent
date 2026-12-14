@@ -18,7 +18,7 @@ import pytest
 
 from msa.llm.anthropic_client import AnthropicMessages, map_error
 from msa.llm.client import ErrorKind, LlmError
-from tests.support.llm import config
+from tests.support.llm import config, no_credentials
 
 BASE_URL = "https://api.example.test"
 REQUEST: dict[str, Any] = {
@@ -307,9 +307,7 @@ def test_an_error_without_a_status_is_other() -> None:
 def test_missing_credentials_are_an_auth_error_not_a_crash(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"):
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("HOME", str(tmp_path))  # no ant profile either
+    no_credentials(monkeypatch, tmp_path)
 
     def unreachable(_: httpx2.Request) -> httpx2.Response:
         raise AssertionError("a request went out without credentials")
@@ -358,9 +356,7 @@ def test_count_tokens_body_failures_are_wrapped_and_retried_by_the_sdk() -> None
 def test_count_tokens_without_credentials_is_an_auth_error(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"):
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("HOME", str(tmp_path))
+    no_credentials(monkeypatch, tmp_path)
     messages = AnthropicMessages(base_url=BASE_URL, max_retries=0, timeout_seconds=5)
 
     async def count() -> int:

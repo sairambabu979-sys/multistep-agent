@@ -17,7 +17,7 @@ from msa.llm import fake
 from msa.llm.anthropic_client import AnthropicMessages
 from msa.llm.cassette import CassetteClient
 from msa.llm.ping import TOKEN, ping
-from tests.support.llm import ROOT, config
+from tests.support.llm import ROOT, config, no_credentials
 
 runner = CliRunner()
 
@@ -150,9 +150,7 @@ def test_the_live_client_is_built_from_the_settings(monkeypatch: pytest.MonkeyPa
 def test_without_credentials_msa_run_stops_before_the_run_starts(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"):
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("HOME", str(tmp_path))  # no ant profile either
+    no_credentials(monkeypatch, tmp_path)
     db = tmp_path / "state" / "journal.db"
     result = msa("run", "--task", "add a flag", "--repo", str(tmp_path), "--db", str(db))
     assert result.exit_code == 1
@@ -164,9 +162,7 @@ def test_without_credentials_msa_run_stops_before_the_run_starts(
 def test_without_credentials_msa_eval_run_stops_before_recording_a_result(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"):
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("HOME", str(tmp_path))  # no ant profile either
+    no_credentials(monkeypatch, tmp_path)
     out = tmp_path / "evals"
     corpus = str(ROOT / "evals")
     args = ("eval", "run", "--max-total-usd", "1", "--corpus", corpus, "--out", str(out))

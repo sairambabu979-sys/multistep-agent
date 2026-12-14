@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Literal
 
+import pytest
 from pydantic import BaseModel, ConfigDict
 
 from msa.config import MsaConfig, Role, load_config
@@ -18,6 +19,13 @@ def config(**api_overrides: Any) -> MsaConfig:
     if not api_overrides:
         return base
     return base.model_copy(update={"api": base.api.model_copy(update=api_overrides)})
+
+
+def no_credentials(monkeypatch: pytest.MonkeyPatch, home: Path) -> None:
+    """Leave the SDK no credential to find: no API key, no auth token, no ant profile."""
+    for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("HOME", str(home))  # the ant profile is read from under HOME
 
 
 class Verdict(BaseModel):
