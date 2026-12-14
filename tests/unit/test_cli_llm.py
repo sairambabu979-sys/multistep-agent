@@ -17,7 +17,7 @@ from msa.llm import fake
 from msa.llm.anthropic_client import AnthropicMessages
 from msa.llm.cassette import CassetteClient
 from msa.llm.ping import TOKEN, ping
-from tests.support.llm import config
+from tests.support.llm import ROOT, config
 
 runner = CliRunner()
 
@@ -159,6 +159,21 @@ def test_without_credentials_msa_run_stops_before_the_run_starts(
     assert "no API credentials: set ANTHROPIC_API_KEY" in result.output
     assert "planning" not in result.output.lower()
     assert not db.exists()  # nothing journaled, not even an empty database
+
+
+def test_without_credentials_msa_eval_run_stops_before_recording_a_result(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))  # no ant profile either
+    out = tmp_path / "evals"
+    corpus = str(ROOT / "evals")
+    args = ("eval", "run", "--max-total-usd", "1", "--corpus", corpus, "--out", str(out))
+    result = msa(*args, "--task", "textkit-truncate", "--arm", "B")
+    assert result.exit_code == 1
+    assert "no API credentials: set ANTHROPIC_API_KEY" in result.output
+    assert not out.exists()  # no results.jsonl full of errored attempts
 
 
 def test_msa_run_preflight_closes_live_client_and_skips_replay(
