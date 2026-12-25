@@ -3,6 +3,12 @@
 All notable changes, generated from [Conventional Commits](https://www.conventionalcommits.org/)
 by [git-cliff](https://git-cliff.org). Regenerate with `make changelog`; do not edit by hand.
 
+## [0.2.1] - 2026-12-25
+
+### Bug fixes
+
+- the four problems the review of PR #23 found ([`efdfabd`](https://github.com/sairambabu979-sys/multistep-agent/commit/efdfabd028e1df9250e975a364c3f412d82b3bdf))
+
 ## [0.2.0] - 2026-12-14
 
 ### Features
