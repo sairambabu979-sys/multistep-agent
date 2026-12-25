@@ -24,9 +24,11 @@ What is not equal, so the report can be read fairly:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -130,16 +132,21 @@ async def run_claude_code(
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            start_new_session=True,  # its own process group, so a kill reaches every child
         )
         try:
             out, err = await asyncio.wait_for(process.communicate(), timeout)
         except TimeoutError:
-            process.kill()
-            await process.wait()
             out, err = b"", b""
             timed_out = True
         else:
             timed_out = False
+        finally:
+            # Also whatever it left running: a test it started, a server, a shell. One that
+            # kept a pipe open would otherwise keep this run waiting past its wall clock.
+            _kill_group(process.pid)
+            if process.returncode is None:
+                await process.wait()
     except OSError as exc:
         wall = time.monotonic() - started
         return record | failed | {"wall_seconds": wall, "error": f"{type(exc).__name__}: {exc}"}
@@ -149,19 +156,51 @@ async def run_claude_code(
     if report is None and not timed_out:
         detail = (err or out).decode("utf-8", "replace").strip()[-500:]
         return record | failed | spend | {"wall_seconds": wall, "error": f"no JSON: {detail}"}
+    try:
+        return (
+            record
+            | spend
+            | await _score(
+                task,
+                settings,
+                workdir,
+                repo=repo,
+                base=base,
+                report=report,
+                wall=wall,
+                timed_out=timed_out,
+            )
+        )
+    except Exception as exc:  # the eval goes on; what Claude Code spent still counts
+        return (
+            record
+            | failed
+            | spend
+            | {"wall_seconds": wall, "error": f"{type(exc).__name__}: {exc}"}
+        )
+
+
+async def _score(
+    task: Task,
+    settings: MsaConfig,
+    workdir: Path,
+    *,
+    repo: Path,
+    base: str,
+    report: dict[str, Any] | None,
+    wall: float,
+    timed_out: bool,
+) -> dict[str, Any]:
+    """Commit what Claude Code left, then score it with the task's hidden tests."""
     head = _commit_all(repo)
     delivered = head != base
-    fields = (
-        record
-        | spend
-        | {
-            "phase": PHASE,
-            "outcome": _outcome(report, timed_out, delivered),
-            "delivered": delivered,
-            "wall_seconds": wall,
-            "plan_risks": _final_message(report),
-        }
-    )
+    fields = {
+        "phase": PHASE,
+        "outcome": _outcome(report, timed_out, delivered),
+        "delivered": delivered,
+        "wall_seconds": wall,
+        "plan_risks": _final_message(report),
+    }
     if task.expect != "resolve" or not delivered:
         return fields | {"resolved": None if task.expect == "flag" else False}
     tree = export_tree(repo, head, workdir / "delivered")
@@ -212,6 +251,11 @@ def _outcome(report: dict[str, Any] | None, timed_out: bool, delivered: bool) ->
 def _final_message(report: dict[str, Any] | None) -> list[str]:
     text = str((report or {}).get("result") or "").strip()
     return [text[:FINAL_MESSAGE_CHARS]] if text else []
+
+
+def _kill_group(pid: int) -> None:
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(pid, signal.SIGKILL)
 
 
 def _git(repo: Path, *args: str) -> str:
