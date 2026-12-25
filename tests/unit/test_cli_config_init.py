@@ -16,6 +16,7 @@ from msa import cli
 from msa.cli import configuration
 from msa.cli.configuration import starter
 from msa.config import load_config
+from msa.runtime.verify import check_argv
 from tests.support.scripts import ROOT
 
 runner = CliRunner()
@@ -85,7 +86,7 @@ def _fake_checks(
     monkeypatch: pytest.MonkeyPatch, *, missing: set[str], failing: set[str]
 ) -> list[list[str]]:
     """Every probe ``fit`` makes, answered without running anything: ``--version`` fails
-    for a module in ``missing``; a check fails when its module is in ``failing``."""
+    for a module in ``missing``; a check fails when its name is in ``failing``."""
     calls: list[list[str]] = []
 
     def run(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
@@ -94,7 +95,7 @@ def _fake_checks(
         if args[3:] == ["--version"]:
             code = 1 if module in missing else 0
         else:
-            code = 1 if " ".join(args[2:]) in failing else 0
+            code = 1 if any(args[2:] == check_argv(c, ()) for c in failing) else 0  # type: ignore[arg-type]
         return subprocess.CompletedProcess(args, code, "", "")
 
     monkeypatch.setattr(configuration, "_run", run)
@@ -130,7 +131,31 @@ def test_fit_leaves_off_a_check_whose_tool_is_missing(
     assert _setting(fitted.text, "commands") == 'commands = ["ruff_check", "ruff_format_check"]'
     assert "mypy: off (mypy is not installed there)" in fitted.notes
     assert any("pytest is not installed" in note for note in fitted.notes)
-    assert not any(call[2:] == ["mypy"] for call in calls)  # never run
+    assert not any(call[2] == "mypy" and call[3:] != ["--version"] for call in calls)
+
+
+def test_each_check_is_probed_with_the_command_line_a_run_uses(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """``python -m mypy`` with no target fails whatever the code; a run checks ``.``."""
+    repo = _repo_with_venv(tmp_path)
+    calls = _fake_checks(monkeypatch, missing=set(), failing=set())
+    configuration.fit(starter(), repo)
+    probes = [call[2:] for call in calls if call[3:] != ["--version"]]
+    assert probes == [check_argv(command, ()) for command, _ in configuration.GATES]
+    assert ["mypy", "."] in probes
+
+
+def test_fit_says_ruff_is_needed_even_with_its_checks_off(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The built-in coding preferences run ruff on every changed Python file, whatever
+    [verify].commands holds, so a run without it stops at static analysis."""
+    repo = _repo_with_venv(tmp_path)
+    _fake_checks(monkeypatch, missing={"ruff"}, failing=set())
+    fitted = configuration.fit(starter(), repo)
+    assert _setting(fitted.text, "commands") == 'commands = ["mypy"]'
+    assert any(note.startswith("ruff is not installed there") for note in fitted.notes)
 
 
 def test_fit_without_a_venv_changes_nothing_and_says_why(tmp_path: Path) -> None:
@@ -144,7 +169,7 @@ def test_fit_without_a_venv_changes_nothing_and_says_why(tmp_path: Path) -> None
 
 def test_the_fitted_file_is_valid(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     repo = _repo_with_venv(tmp_path)
-    _fake_checks(monkeypatch, missing=set(), failing={"ruff check --no-fix", "mypy"})
+    _fake_checks(monkeypatch, missing=set(), failing={"ruff_check", "mypy"})
     target = tmp_path / "msa.toml"
     args = ["--config", str(target), "config", "init", "--repo", str(repo)]
     result = runner.invoke(cli.app, args)

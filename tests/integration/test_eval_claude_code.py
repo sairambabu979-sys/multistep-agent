@@ -12,6 +12,7 @@ import json
 import os
 import stat
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -54,6 +55,12 @@ wrap = pathlib.Path("{wrap}")
 if mode in ("good", "wrong"):
     new = {good!r} if mode == "good" else {wrong!r}
     wrap.write_text(wrap.read_text().replace({old!r}, new))
+if mode == "hang":
+    import subprocess, time
+    # A child that keeps stdout open and outlives this process unless its group is killed.
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)"])
+    pathlib.Path(os.environ["FAKE_CLAUDE_ARGS"] + ".child").write_text(str(child.pid))
+    time.sleep(300)
 if mode == "garbage":
     print("not json at all")
     sys.exit(1)
@@ -204,3 +211,44 @@ def test_run_all_runs_arm_cc_and_resumes_without_running_it_twice(
     assert [(r.task, r.arm, r.resolved) for r in first] == [("textkit-wrap-last-line", "CC", True)]
     again = asyncio.run(runner.run_all(tasks, ["CC"], settings, tmp_path, never, budget_usd=5))
     assert again == []
+
+
+def test_a_timeout_kills_claude_code_and_everything_it_started(
+    settings: MsaConfig, tmp_path: Path, fake: Path
+) -> None:
+    # A wall clock of a second or so; the field is whole minutes, so set it past validation.
+    quick = settings.model_copy(
+        update={"limits": settings.limits.model_copy(update={"wall_clock_minutes": 0.02})}
+    )
+    started = time.monotonic()
+    result = run("hang", quick, tmp_path)
+    assert time.monotonic() - started < 60  # not the child's 300 seconds
+    assert result.outcome is not None
+    assert result.outcome.startswith("timed out")
+    child = int(Path(f"{fake}.child").read_text())
+    deadline = time.monotonic() + 5
+    while _alive(child) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert not _alive(child)
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    stat_file = Path(f"/proc/{pid}/stat")  # a killed child not yet reaped is a zombie
+    return not (stat_file.exists() and stat_file.read_text().split()[2] == "Z")
+
+
+def test_a_failure_after_claude_code_ran_is_an_error_that_keeps_its_spend(
+    settings: MsaConfig, tmp_path: Path, fake: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def broken(*_: object, **__: object) -> None:
+        raise RuntimeError("the sandbox launcher is missing")
+
+    monkeypatch.setattr(claude_code, "hidden_tests", broken)
+    result = run("good", settings, tmp_path)
+    assert result.error == "RuntimeError: the sandbox launcher is missing"
+    assert result.spend_usd == pytest.approx(0.42)  # counted against the eval's cap
+    assert not result.delivered

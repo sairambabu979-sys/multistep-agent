@@ -16,7 +16,7 @@ import typer
 
 from msa.cli.common import _fail
 from msa.config import DEFAULT_CONFIG, ConfigError, Role, VerifyCommand, json_schema, load_config
-from msa.tools.sandbox import COMMANDS
+from msa.runtime.verify import check_argv
 
 PROBE_SECONDS = 300
 # STATIC_ANALYSIS's commands, in [verify].commands order, and the module each one runs.
@@ -100,6 +100,12 @@ def fit(text: str, repo: Path) -> Fitted:
     }
     if not found["pytest"]:
         notes.append("pytest is not installed there: the test gates need it (pip install pytest)")
+    if not found["ruff"]:
+        notes.append(
+            "ruff is not installed there: the built-in coding preferences check every changed "
+            "Python file with it, whatever [verify].commands says, so a run stops at static "
+            "analysis without it (pip install ruff)"
+        )
     enabled: list[VerifyCommand] = []
     with tempfile.TemporaryDirectory() as scratch:
         base = Path(scratch)
@@ -110,7 +116,9 @@ def fit(text: str, repo: Path) -> Fitted:
                 if not found[module]:
                     notes.append(f"{command}: off ({module} is not installed there)")
                     continue
-                checked = _run([str(python), "-m", *COMMANDS[command]], base)
+                # The runtime's own command line: `mypy` without a target fails, whatever
+                # the tree, and a [tool.mypy] files list would check less than a run does.
+                checked = _run([str(python), "-m", *check_argv(command, ())], base)
                 if checked.returncode == 0:
                     enabled.append(command)
                     notes.append(f"{command}: on (the committed tree passes it)")
