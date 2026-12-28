@@ -39,7 +39,7 @@ from msa.config import MsaConfig
 from msa.evals.corpus import Task, export_tree, materialize
 from msa.evals.scoring import hidden_tests
 from msa.lines import split_lines
-from msa.tools.sandbox import close_pipes
+from msa.tools.sandbox import reap
 
 ARM = "CC"
 DESCRIPTION = "Claude Code alone (claude -p): same task, model, budget and hidden tests"
@@ -147,9 +147,7 @@ async def run_claude_code(
             # Also whatever it left running: a test it started, a server, a shell. One that
             # kept a pipe open would otherwise keep this run waiting past its wall clock.
             _kill_group(process.pid)
-            if process.returncode is None:
-                await process.wait()
-            close_pipes(process)
+            await reap(process)
     except OSError as exc:
         wall = time.monotonic() - started
         return record | failed | {"wall_seconds": wall, "error": f"{type(exc).__name__}: {exc}"}

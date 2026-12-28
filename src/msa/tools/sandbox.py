@@ -322,9 +322,7 @@ class LocalSandbox:
             exit_code = None
         finally:
             _kill_group(process.pid)  # also whatever it left running in the background
-            if process.returncode is None:
-                await process.wait()
-            close_pipes(process)
+            await reap(process)
         return Completed(
             command=shown,
             exit_code=exit_code,
@@ -594,13 +592,19 @@ async def _drain(stream: asyncio.StreamReader | None, sink: _Capped) -> None:
         sink.add(chunk)
 
 
-def close_pipes(process: asyncio.subprocess.Process) -> None:
-    """Close this side of a finished process's pipes. asyncio closes one only once it has
-    read it to the end, which never comes for output a timeout cut off, or while a child
-    that left the process group holds the other side: a server would run out of files."""
-    transport = getattr(process, "_transport", None)  # asyncio has no public way to do this
-    if transport is not None:
-        transport.close()
+async def reap(process: asyncio.subprocess.Process) -> None:
+    """Close this side of a finished or killed process's pipes, then wait for it to exit.
+
+    In that order. asyncio closes a pipe only once it has read it to the end, which never
+    comes for output a timeout cut off, or while a child that left the process group holds
+    the other side. Python 3.12 does not report the exit until every pipe is closed, so
+    waiting first waits forever; and a pipe left open is a file a server never gets back."""
+    transport: asyncio.SubprocessTransport = process._transport  # type: ignore[attr-defined]  # asyncio has no public way to do this
+    for fd in (0, 1, 2):
+        if (pipe := transport.get_pipe_transport(fd)) is not None and not pipe.is_closing():
+            # A pipe to the process is dropped, not flushed: nothing is left to read it.
+            pipe.abort() if isinstance(pipe, asyncio.WriteTransport) else pipe.close()
+    await process.wait()
 
 
 def _kill_group(pid: int) -> None:

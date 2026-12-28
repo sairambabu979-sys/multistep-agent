@@ -115,7 +115,8 @@ def test_a_timeout_kills_the_whole_process_group(tree: Tree) -> None:
         "subprocess.Popen(['sleep', '5'], start_new_session=True)\ntime.sleep(60)",
     ],
 )
-def test_a_command_that_times_out_leaves_no_file_open(tree: Tree, code: str) -> None:
+def test_a_timeout_holds_and_leaves_no_file_open(tree: Tree, code: str) -> None:
+    """On Python 3.12 the first of these never returned, and the second only with its child."""
     box = sandbox(tree, timeout_seconds=0.5)
 
     async def leaked() -> int:
@@ -123,6 +124,7 @@ def test_a_command_that_times_out_leaves_no_file_open(tree: Tree, code: str) -> 
         before = set(os.listdir("/proc/self/fd"))
         done = await box.execute([PY, "-c", code], shown="python")
         assert done.timed_out
+        assert done.seconds < 4
         await asyncio.sleep(0.05)
         return len(set(os.listdir("/proc/self/fd")) - before)
 
