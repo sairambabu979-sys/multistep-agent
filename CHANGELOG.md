@@ -3,11 +3,24 @@
 All notable changes, generated from [Conventional Commits](https://www.conventionalcommits.org/)
 by [git-cliff](https://git-cliff.org). Regenerate with `make changelog`; do not edit by hand.
 
+## [Unreleased]
+
+### Bug fixes
+
+- **security:** check every line a change adds, whatever its file looks like ([`b24ad0c`](https://github.com/sairambabu979-sys/multistep-agent/commit/b24ad0ca971ff5c4602e96175f275612f367217e))
+- **tools:** close a timed-out command's pipes, and number lines as git does ([`c14096d`](https://github.com/sairambabu979-sys/multistep-agent/commit/c14096d543e49e0a6ffb1ce96b3593fecc82041e))
+- **service:** refuse bad input and damaged state files instead of failing ([`cecccac`](https://github.com/sairambabu979-sys/multistep-agent/commit/cecccace69d05d567d32229b949e27234b23bc76))
+- **cli:** one line for bad input, never a traceback ([`6110ace`](https://github.com/sairambabu979-sys/multistep-agent/commit/6110ace25c39a927f34dd06e006f188fd2b06c1e))
+
 ## [0.2.1] - 2026-12-25
 
 ### Bug fixes
 
 - the four problems the review of PR #23 found ([`efdfabd`](https://github.com/sairambabu979-sys/multistep-agent/commit/efdfabd028e1df9250e975a364c3f412d82b3bdf))
+
+### Build and tooling
+
+- **release:** 0.2.1 ([`d8ef153`](https://github.com/sairambabu979-sys/multistep-agent/commit/d8ef153966e4f7cba482739dcf6ad0e39fc868f8))
 
 ## [0.2.0] - 2026-12-14
 
@@ -45,6 +58,7 @@ by [git-cliff](https://git-cliff.org). Regenerate with `make changelog`; do not 
 - **release:** publish to PyPI from a version tag, with trusted publishing ([`c8dcd14`](https://github.com/sairambabu979-sys/multistep-agent/commit/c8dcd14a5b172708d853206750bf1d336ac1dfee))
 - project URLs, keywords and classifiers for the PyPI page ([`7770a18`](https://github.com/sairambabu979-sys/multistep-agent/commit/7770a18c28721b31fa59c5a4ed024514937c4b3f))
 - bump the actions group across 1 directory with 2 updates ([`3734de9`](https://github.com/sairambabu979-sys/multistep-agent/commit/3734de995ab0cfe25988744d86b312a295b2cfb4))
+- **release:** 0.2.0 ([`e7c6b6c`](https://github.com/sairambabu979-sys/multistep-agent/commit/e7c6b6c5c6edc0db50a6253c7cbcc6a1d508a9ab))
 
 ## [0.1.1] - 2026-12-06
 
