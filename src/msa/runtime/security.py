@@ -29,7 +29,6 @@ from __future__ import annotations
 import ast
 import importlib.util
 import os
-import re
 import shutil
 import sys
 from collections.abc import Iterable, Mapping, Sequence
@@ -44,8 +43,10 @@ from msa.core.effects import Effect, RunSecurityReview
 from msa.core.events import AnyEvent, SecurityReviewFailed, SecurityReviewPassed
 from msa.core.ids import TreeHash
 from msa.core.values import Owner
+from msa.lines import split_lines
 from msa.runtime import dependencies
 from msa.runtime.context import RunContext
+from msa.runtime.patches import hunks
 from msa.runtime.verify import removed_section
 from msa.secrets import scan_lines
 from msa.tools.errors import CommandUnavailable
@@ -72,7 +73,6 @@ MANIFESTS = (
     "go.mod",
     "go.sum",
 )
-_HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,25 +97,9 @@ class Issue:
 def added_lines(diff: str) -> dict[str, list[tuple[int, str]]]:
     """The lines a ``git diff`` adds, with their new-side numbers, per file."""
     added: dict[str, list[tuple[int, str]]] = {}
-    path: str | None = None
-    number = 0
-    for line in diff.splitlines():
-        if line.startswith("+++ "):
-            target = line[4:]
-            path = target[2:] if target.startswith("b/") else None  # /dev/null: deleted
-            continue
-        if line.startswith(("--- ", "diff --git", "index ")):
-            continue
-        if match := _HUNK.match(line):
-            number = int(match[1])
-            continue
-        if path is None:
-            continue
-        if line.startswith("+"):
-            added.setdefault(path, []).append((number, line[1:]))
-            number += 1
-        elif line.startswith(" "):
-            number += 1
+    for hunk in hunks(diff):
+        if hunk.path is not None and hunk.added:
+            added.setdefault(hunk.path, []).extend(hunk.added)
     return added
 
 
@@ -176,6 +160,9 @@ _UNPICKLE = {"pickle.load", "pickle.loads", "cPickle.load", "cPickle.loads", "di
 _SAFE_YAML = {"SafeLoader", "CSafeLoader", "BaseLoader"}
 _WEAK_HASH = {"hashlib.md5", "hashlib.sha1"}
 _HTTP = ("requests.", "httpx.")
+# Arguments that alone make a call insecure: adding one to an existing call is the change.
+_RISKY: Mapping[str, object] = {"shell": True, "verify": False, "debug": True}
+_NONE = object()  # no constant is this
 
 
 def _call_issues(call: ast.Call, name: str) -> Iterable[tuple[Severity, str, str]]:  # noqa: PLR0912 (one case per rule)
@@ -218,23 +205,47 @@ def _call_issues(call: ast.Call, name: str) -> Iterable[tuple[Severity, str, str
         yield "medium", "debug mode", f"`{name}(debug=True)` must not ship"
 
 
+def _git_lines(source: str) -> list[int]:
+    """The git line each of Python's lines is on: Python also ends a line at a lone
+    carriage return, git does not."""
+    return [
+        number
+        for number, line in enumerate(split_lines(source), start=1)
+        for _ in range(1 + line.count("\r"))
+    ]
+
+
+def _call_lines(call: ast.Call) -> list[int]:
+    """The lines that make ``call`` what it is: the function's name, and a risky argument."""
+    named = range(call.lineno, (call.func.end_lineno or call.lineno) + 1)
+    risky = (
+        k.lineno for k in call.keywords if k.arg and _is_const(k.value, _RISKY.get(k.arg, _NONE))
+    )
+    return [*named, *risky]
+
+
 def code_issues(path: str, source: str, lines: Iterable[int]) -> list[Issue]:
     """Insecure calls on the given (added) lines of one Python file."""
     wanted = set(lines)
+    source = source.removeprefix("\ufeff")  # a byte-order mark: valid in a file, not in a str
     try:
         tree = ast.parse(source, filename=path)
     except SyntaxError:
         return []  # STATIC_ANALYSIS reports syntax; nothing here to judge
     imports = _imports(tree)
+    on = _git_lines(source)
     issues = []
     for node in ast.walk(tree):
-        if not isinstance(node, ast.Call) or node.lineno not in wanted:
+        if not isinstance(node, ast.Call):
+            continue
+        line = next((on[n - 1] for n in _call_lines(node) if on[n - 1] in wanted), None)
+        if line is None:
             continue
         name = _dotted(node.func, imports)
         if name is None:
             continue
         for severity, rule, detail in _call_issues(node, name):
-            issues.append(Issue(path, node.lineno, severity, rule, detail))
+            issues.append(Issue(path, line, severity, rule, detail))
     return issues
 
 

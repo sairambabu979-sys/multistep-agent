@@ -19,7 +19,6 @@ reach.
 
 from __future__ import annotations
 
-import re
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Protocol
@@ -35,11 +34,10 @@ from msa.agents.schemas import (
 )
 from msa.core.ids import FindingId
 from msa.core.values import Severity, Verdict
+from msa.runtime.patches import hunks
 from msa.skills.preferences import Preference
 
 type LineRanges = Mapping[str, Sequence[tuple[int, int]]]
-
-_HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 
 
 # ---------- scope
@@ -49,17 +47,11 @@ def changed_lines(diff: str) -> dict[str, list[tuple[int, int]]]:
     """The new-side line ranges of a ``git diff -U0`` patch, per file. A pure deletion
     counts as the line it follows, so a finding can point at where code went missing."""
     ranges: dict[str, list[tuple[int, int]]] = {}
-    path: str | None = None
-    for line in diff.splitlines():
-        if line.startswith("+++ "):
-            target = line[4:]
-            path = target[2:] if target.startswith("b/") else None  # /dev/null: deleted
+    for hunk in hunks(diff):
+        if hunk.path is None:
             continue
-        if path is None or not (match := _HUNK.match(line)):
-            continue
-        start, count = int(match[1]), int(match[2]) if match[2] is not None else 1
-        span = (start, start + count - 1) if count else (max(start, 1), max(start, 1))
-        ranges.setdefault(path, []).append(span)
+        start = hunk.start if hunk.count else max(hunk.start, 1)
+        ranges.setdefault(hunk.path, []).append((start, start + max(hunk.count, 1) - 1))
     return ranges
 
 

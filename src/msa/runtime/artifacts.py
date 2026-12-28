@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from msa.core.ids import Digest
+from msa.lines import split_lines
 
 PLAN_FILE = "plan.json"  # the plan the Coder implemented, which every later step follows
 SUMMARIES = "summaries.jsonl"  # every Coder and Tester answer, revisions included
@@ -96,14 +97,16 @@ class RunFiles:
 
     # ---------- named files and records
 
-    def write(self, name: str, content: str) -> Path:
+    def write(self, name: str, content: str | bytes) -> Path:
         path = self.directory / name
-        write_atomic(path, content.encode("utf-8"))
+        write_atomic(path, content.encode("utf-8") if isinstance(content, str) else content)
         return path
 
     def read(self, name: str) -> str | None:
+        """A file's text, or None if it was never written. A character a crash left torn is
+        shown as U+FFFD rather than making the whole file unreadable."""
         try:
-            return (self.directory / name).read_text(encoding="utf-8")
+            return (self.directory / name).read_text(encoding="utf-8", errors="replace")
         except FileNotFoundError:
             return None
 
@@ -127,7 +130,7 @@ class RunFiles:
         if text is None:
             return []
         entries = []
-        for line in text.splitlines():
+        for line in split_lines(text):
             try:
                 entries.append(json.loads(line))
             except json.JSONDecodeError:  # a line torn by a crash mid-write

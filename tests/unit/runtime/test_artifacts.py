@@ -49,3 +49,21 @@ def test_named_files_round_trip(tmp_path: Path) -> None:
     path = files.write("report.md", "# Run\n")
     assert path.read_text(encoding="utf-8") == "# Run\n"
     assert files.read("report.md") == "# Run\n"
+
+
+@pytest.mark.parametrize("char", ["\u2028", "\u2029", "\x85", "\x0c", "\r"])
+def test_a_record_survives_every_character_its_text_may_hold(tmp_path: Path, char: str) -> None:
+    """JSON leaves U+2028 and others as they are, and str.splitlines would cut there: a
+    review finding quoting one was dropped, silently."""
+    files = RunFiles(tmp_path)
+    files.record("findings.jsonl", {"claim": f"a{char}b"})
+    files.record("findings.jsonl", {"claim": "next"})
+    assert files.records("findings.jsonl") == [{"claim": f"a{char}b"}, {"claim": "next"}]
+
+
+def test_a_file_torn_inside_a_character_is_still_readable(tmp_path: Path) -> None:
+    files = RunFiles(tmp_path)
+    files.record("log.jsonl", {"n": 1})
+    with (tmp_path / "log.jsonl").open("ab") as handle:
+        handle.write('{"claim": "é'.encode()[:-1])
+    assert files.records("log.jsonl") == [{"n": 1}]

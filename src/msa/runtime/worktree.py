@@ -31,6 +31,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from msa.core.ids import TreeHash
+from msa.lines import split_lines
 
 GENERATED = (
     ".venv/",  # the environment uv builds; uv ignores it itself, other tools may not
@@ -68,8 +69,20 @@ async def git(
     identity: bool = False,
     env: Mapping[str, str] | None = None,
 ) -> str:
-    """A harness git command. ``identity`` fixes author, committer and dates (reproducible
-    commits); ``env`` sets other variables, such as a real author for a release."""
+    """A harness git command's output, as text. ``identity`` fixes author, committer and
+    dates (reproducible commits); ``env`` sets other variables, such as a real author for a
+    release."""
+    out = await _output(cwd, *args, excludes=excludes, identity=identity, env=env)
+    return out.decode("utf-8", "replace")
+
+
+async def _output(
+    cwd: Path,
+    *args: str,
+    excludes: Path | None = None,
+    identity: bool = False,
+    env: Mapping[str, str] | None = None,
+) -> bytes:
     config = ["-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}"]
     config += ["-c", "core.quotePath=false"]
     if excludes is not None:
@@ -99,7 +112,19 @@ async def git(
     if process.returncode != 0:
         detail = err.decode("utf-8", "replace").strip() or f"exit {process.returncode}"
         raise GitError(f"git {args[0]} failed: {detail}")
-    return out.decode("utf-8", "replace")
+    return out
+
+
+# What a patch looks like, whatever the repository's own diff settings say (diff.noprefix,
+# diff.mnemonicPrefix, diff.submodule...).
+_PLAIN = (
+    "--no-ext-diff",
+    "--no-textconv",
+    "--no-color",
+    "--src-prefix=a/",
+    "--dst-prefix=b/",
+    "--submodule=short",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,7 +175,7 @@ class RunWorktree:
         tree plus ``KEPT``. The tree itself does not change. Returns the removed paths."""
         await self._git("add", "--all")  # now everything not ignored is in the index
         out = await self._git("clean", "-ffdx", *(f"--exclude={p}" for p in KEPT))
-        return sorted(line.removeprefix("Removing ") for line in out.splitlines() if line)
+        return sorted(line.removeprefix("Removing ") for line in split_lines(out) if line)
 
     async def read(self, tree: TreeHash, path: str) -> str | None:
         """The text of ``path`` in ``tree``, or None if the tree has no such file."""
@@ -225,31 +250,25 @@ class RunWorktree:
                 (self.path / path).unlink(missing_ok=True)
 
     async def changes(self, base: TreeHash, head: TreeHash) -> str:
-        """A zero-context patch from ``base`` to ``head``: which lines changed, for the
-        review's scope rule (``msa.runtime.negotiation.changed_lines``)."""
+        """A zero-context patch from ``base`` to ``head``, for ``msa.runtime.patches``:
+        which lines changed, for the review's scope rule, and what they add, for the
+        security review. Every file is in it as text (``--text``): the change itself could
+        otherwise keep a file from the review, with a ``-diff`` attribute or a NUL byte."""
         return await self._git(
             "diff",
-            "--no-ext-diff",
-            "--no-color",
-            "--no-textconv",
+            *_PLAIN,
+            "--text",
             "--no-renames",
             "-U0",
             base,
             head,
         )
 
-    async def diff(self, base: TreeHash, head: TreeHash) -> str:
-        """A patch from ``base`` to ``head`` that ``git apply`` accepts."""
-        return await self._git(
-            "diff",
-            "--no-ext-diff",
-            "--binary",
-            "--full-index",
-            "--no-color",
-            "--no-textconv",
-            base,
-            head,
-        )
+    async def diff(self, base: TreeHash, head: TreeHash) -> bytes:
+        """A patch from ``base`` to ``head`` that ``git apply`` accepts. Bytes, as git wrote
+        them: a file need not be UTF-8, and a character replaced is a patch that fails."""
+        command = ("diff", *_PLAIN, "--binary", "--full-index", base, head)
+        return await _output(self.path, *command, excludes=self.excludes)
 
 
 def _pathspecs(directories: Sequence[str]) -> list[str]:

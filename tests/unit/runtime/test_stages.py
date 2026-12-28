@@ -203,6 +203,25 @@ def test_insecure_calls_are_found_in_the_syntax_tree_on_added_lines_only() -> No
     assert code_issues("a.py", "def broken(:\n", [1]) == []  # syntax is not this gate's
 
 
+def test_a_risky_argument_added_to_an_existing_call_is_found_where_it_was_added() -> None:
+    source = "import subprocess\nsubprocess.run(\n    cmd,\n    check=True,\n    shell=True,\n)\n"
+    assert [(i.line, i.rule) for i in code_issues("a.py", source, [5])] == [(5, "shell command")]
+    assert code_issues("a.py", source, [3, 4]) == []  # the shell was there before
+
+
+@pytest.mark.parametrize(
+    ("source", "line"),
+    [
+        ("\ufeffeval(x)\n", 1),  # a byte-order mark
+        ("x = 1\reval(x)\ny = 2\n", 1),  # one line to git, two to Python
+        ("x = 1\r\neval(x)\r\n", 2),
+        ("x = 1\n\x0ceval(x)\n", 2),
+    ],
+)
+def test_insecure_calls_are_found_whatever_the_files_line_endings(source: str, line: int) -> None:
+    assert [i.line for i in code_issues("a.py", source, [line])] == [line]
+
+
 def test_findings_go_to_whoever_can_fix_all_of_them() -> None:
     tester = ["tests/acceptance", "tests/repro"]
     mine = security.Issue("tests/acceptance/t.py", 1, "critical", "secret", "x")
