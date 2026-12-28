@@ -7,6 +7,7 @@ from typing import Annotated
 
 import typer
 
+from msa.cli.common import _write_text
 from msa.core.graph import analyze, render_markdown
 from msa.core.transitions import TABLE
 from msa.core.values import Phase
@@ -25,7 +26,7 @@ def diagram(
     if output is None:
         typer.echo(text, nl=False)
         return
-    output.write_text(text, encoding="utf-8")
+    _write_text(output, text)
     typer.echo(f"wrote {output}")
 
 

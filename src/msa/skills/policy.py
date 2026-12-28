@@ -74,7 +74,7 @@ def load(root: Path) -> Policy:
         return Policy()
     try:
         data: Any = YAML(typ="safe", pure=True).load(path.read_text(encoding="utf-8"))
-    except YAMLError as exc:
+    except (YAMLError, ValueError) as exc:  # not UTF-8, or no such date
         raise PolicyError(f"{path}: not valid YAML: {exc}") from None
     if data is None:
         return Policy(source=str(path))

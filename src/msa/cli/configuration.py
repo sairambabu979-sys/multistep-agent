@@ -14,7 +14,7 @@ from typing import Annotated
 
 import typer
 
-from msa.cli.common import _fail
+from msa.cli.common import _fail, _write_text
 from msa.config import DEFAULT_CONFIG, ConfigError, Role, VerifyCommand, json_schema, load_config
 from msa.runtime.verify import check_argv
 
@@ -156,8 +156,7 @@ def config_init(
     if repo is not None:
         fitted = fit(text, repo)
         text, notes = fitted.text, fitted.notes
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
+    _write_text(path, text)
     typer.echo(f"wrote {path}")
     for note in notes:
         typer.echo(f"  {note}")
@@ -203,6 +202,5 @@ def config_schema(
     if output is None:
         typer.echo(text, nl=False)
         return
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(text, encoding="utf-8")
+    _write_text(output, text)
     typer.echo(f"wrote {output}")

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
-from msa.evals import report
+from msa.evals import report, runner
 from msa.evals.runner import FindingRow, Result
 from tests.support.scripts import ROOT
 
@@ -183,3 +185,21 @@ def test_the_report_shows_the_decision_and_what_a_person_must_judge() -> None:
     assert "- `trap`, arm D, delivered: 'properly' is undefined" in text
     assert "- `x` D `c0-1` [blocker, upheld]: claim c0-1" in text
     assert "| t3 | bugfix | ✗ $1.00 | ✗ $1.00 |" in text
+
+
+def test_a_torn_result_is_skipped_and_the_next_one_kept(tmp_path: Path) -> None:
+    """``msa eval run`` resumes its results: a crash mid-write must not stop it for good."""
+    path = tmp_path / "results.jsonl"
+    runner._append(path, result("t1", "B", True))
+    with path.open("ab") as handle:
+        handle.write(b'{"task": "t2", "ki')
+    assert [r.task for r in runner.read_results(path)] == ["t1"]
+    runner._append(path, result("t2", "B", False))
+    assert [r.task for r in runner.read_results(path)] == ["t1", "t2"]
+
+
+def test_a_whole_line_that_is_not_a_result_is_refused(tmp_path: Path) -> None:
+    path = tmp_path / "results.jsonl"
+    path.write_text('{"task": "t1"}\n', encoding="utf-8")
+    with pytest.raises(runner.ResultsUnreadable, match="line 1"):
+        runner.read_results(path)

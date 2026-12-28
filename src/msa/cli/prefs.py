@@ -9,8 +9,9 @@ from typing import Annotated
 import typer
 from pydantic import ValidationError
 
-from msa.cli.common import Pref, Repo, _fail, _settings
+from msa.cli.common import Pref, Repo, _fail, _settings, _write_text
 from msa.config import SandboxConfig
+from msa.lines import split_lines
 from msa.runtime.checks import CheckError, CheckFinding, run_checks
 from msa.skills import policy
 from msa.skills.preferences import Preference, PreferenceError, Resolved, Scope, store
@@ -183,7 +184,7 @@ def prefs_export(
     if output is None:
         typer.echo(text, nl=False)
         return
-    output.write_text(text, encoding="utf-8")
+    _write_text(output, text)
     typer.echo(f"wrote {output}")
 
 
@@ -299,4 +300,4 @@ def _all_files(ctx: typer.Context, repo: Path) -> list[str]:
         raise _fail(f"rg --files failed: {done.stderr.strip() or done.render()}")
     if done.elided_bytes:
         raise _fail("rg --files output was elided; cannot enumerate all files, specify paths")
-    return done.stdout.splitlines()
+    return split_lines(done.stdout)
