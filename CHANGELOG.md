@@ -11,6 +11,11 @@ by [git-cliff](https://git-cliff.org). Regenerate with `make changelog`; do not 
 - **tools:** close a timed-out command's pipes, and number lines as git does ([`c14096d`](https://github.com/sairambabu979-sys/multistep-agent/commit/c14096d543e49e0a6ffb1ce96b3593fecc82041e))
 - **service:** refuse bad input and damaged state files instead of failing ([`cecccac`](https://github.com/sairambabu979-sys/multistep-agent/commit/cecccace69d05d567d32229b949e27234b23bc76))
 - **cli:** one line for bad input, never a traceback ([`6110ace`](https://github.com/sairambabu979-sys/multistep-agent/commit/6110ace25c39a927f34dd06e006f188fd2b06c1e))
+- **tools:** stop a timed-out command on Python 3.12, whatever it prints ([`2bceb01`](https://github.com/sairambabu979-sys/multistep-agent/commit/2bceb01f8198d6da8fba6aff4c86019d5fc4eec3))
+
+### Documentation
+
+- **changelog:** regenerate ([`31c9a64`](https://github.com/sairambabu979-sys/multistep-agent/commit/31c9a641f23dd5a0bbddde82cb69d14b96c8fcf7))
 
 ## [0.2.1] - 2026-12-25
 
