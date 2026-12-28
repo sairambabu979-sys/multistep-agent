@@ -38,6 +38,8 @@ from typing import Any
 from msa.config import MsaConfig
 from msa.evals.corpus import Task, export_tree, materialize
 from msa.evals.scoring import hidden_tests
+from msa.lines import split_lines
+from msa.tools.sandbox import close_pipes
 
 ARM = "CC"
 DESCRIPTION = "Claude Code alone (claude -p): same task, model, budget and hidden tests"
@@ -147,6 +149,7 @@ async def run_claude_code(
             _kill_group(process.pid)
             if process.returncode is None:
                 await process.wait()
+            close_pipes(process)
     except OSError as exc:
         wall = time.monotonic() - started
         return record | failed | {"wall_seconds": wall, "error": f"{type(exc).__name__}: {exc}"}
@@ -216,7 +219,7 @@ async def _score(
 
 def _report(out: bytes) -> dict[str, Any] | None:
     """Claude Code's JSON result: the last line of its output that parses as an object."""
-    for line in reversed(out.decode("utf-8", "replace").splitlines()):
+    for line in reversed(split_lines(out.decode("utf-8", "replace"))):
         try:
             parsed = json.loads(line)
         except ValueError:

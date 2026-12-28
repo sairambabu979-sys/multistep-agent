@@ -42,6 +42,7 @@ from pathlib import Path
 from typing import Literal
 
 from msa.config import SandboxConfig
+from msa.lines import split_lines
 from msa.tools.audit import Report, log_violation, reporting
 from msa.tools.errors import CommandRejected, CommandUnavailable
 from msa.tools.paths import Root
@@ -208,7 +209,7 @@ class LocalSandbox:
             raise CommandRejected(f"search failed: {done.stderr.strip() or done.render()}")
         limit = self.config.search_limit_matches
         found: list[Match] = []
-        for line in done.stdout.splitlines():
+        for line in split_lines(done.stdout):
             match = _rg_match(line)
             if match is None:
                 continue
@@ -323,6 +324,7 @@ class LocalSandbox:
             _kill_group(process.pid)  # also whatever it left running in the background
             if process.returncode is None:
                 await process.wait()
+            close_pipes(process)
         return Completed(
             command=shown,
             exit_code=exit_code,
@@ -590,6 +592,15 @@ async def _drain(stream: asyncio.StreamReader | None, sink: _Capped) -> None:
         return
     while chunk := await stream.read(1 << 16):
         sink.add(chunk)
+
+
+def close_pipes(process: asyncio.subprocess.Process) -> None:
+    """Close this side of a finished process's pipes. asyncio closes one only once it has
+    read it to the end, which never comes for output a timeout cut off, or while a child
+    that left the process group holds the other side: a server would run out of files."""
+    transport = getattr(process, "_transport", None)  # asyncio has no public way to do this
+    if transport is not None:
+        transport.close()
 
 
 def _kill_group(pid: int) -> None:

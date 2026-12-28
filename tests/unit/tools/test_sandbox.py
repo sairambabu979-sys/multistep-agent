@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import gc
 import json
 import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -98,7 +100,37 @@ def test_a_timeout_kills_the_whole_process_group(tree: Tree) -> None:
     assert done.timed_out
     assert done.render().startswith("$ python\ntimed out after 1s and was killed")
     grandchild = int(pidfile.read_text())
+    # The kernel finishes a kill in its own time: milliseconds, on a busy machine.
+    deadline = time.monotonic() + 5
+    while _running(grandchild) and time.monotonic() < deadline:
+        time.sleep(0.005)
     assert not _running(grandchild)
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "import sys\nwhile True: sys.stdout.write('x' * 65536)",  # more than was ever read
+        "import subprocess, time\n"  # a child outside the group keeps the pipe open
+        "subprocess.Popen(['sleep', '5'], start_new_session=True)\ntime.sleep(60)",
+    ],
+)
+def test_a_command_that_times_out_leaves_no_file_open(tree: Tree, code: str) -> None:
+    box = sandbox(tree, timeout_seconds=0.5)
+
+    async def leaked() -> int:
+        await box.execute([PY, "-c", "pass"], shown="python")  # asyncio's own files
+        before = set(os.listdir("/proc/self/fd"))
+        done = await box.execute([PY, "-c", code], shown="python")
+        assert done.timed_out
+        await asyncio.sleep(0.05)
+        return len(set(os.listdir("/proc/self/fd")) - before)
+
+    gc.disable()  # which would hide the leak, in its own time
+    try:
+        assert asyncio.run(leaked()) == 0
+    finally:
+        gc.enable()
 
 
 def test_output_keeps_head_and_tail_and_counts_what_it_drops(tree: Tree) -> None:
@@ -318,6 +350,6 @@ def test_a_failing_git_diff_is_a_tool_error(tree: Tree) -> None:
 def _running(pid: int) -> bool:
     try:
         state = Path(f"/proc/{pid}/stat").read_text().split(") ", 1)[1][0]
-    except FileNotFoundError:
+    except (FileNotFoundError, ProcessLookupError):  # gone, before or while it is read
         return False
     return state != "Z"
