@@ -74,11 +74,21 @@ class TokenStore:
         self.path = path
 
     def _read(self) -> list[dict[str, str]]:
-        if not self.path.exists():
+        """Every entry, or TokenError: a damaged file admits nobody, and is never
+        overwritten by the next token issued."""
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
             return []
-        data = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise TokenError(f"{self.path} cannot be read: {exc}") from exc
         if not isinstance(data, list):
             raise TokenError(f"{self.path}: expected a list of tokens")
+        for entry in data:
+            if not isinstance(entry, dict) or not all(
+                isinstance(entry.get(key), str) for key in ("name", "role", "sha256", "created")
+            ):
+                raise TokenError(f"{self.path}: every token needs name, role, sha256 and created")
         return data
 
     def _write(self, entries: list[dict[str, str]]) -> None:
