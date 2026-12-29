@@ -3,10 +3,11 @@
 All notable changes, generated from [Conventional Commits](https://www.conventionalcommits.org/)
 by [git-cliff](https://git-cliff.org). Regenerate with `make changelog`; do not edit by hand.
 
-## [Unreleased]
+## [0.2.2] - 2026-12-29
 
 ### Bug fixes
 
+- the four problems the review of PR #23 found ([`efdfabd`](https://github.com/sairambabu979-sys/multistep-agent/commit/efdfabd028e1df9250e975a364c3f412d82b3bdf))
 - **security:** check every line a change adds, whatever its file looks like ([`b24ad0c`](https://github.com/sairambabu979-sys/multistep-agent/commit/b24ad0ca971ff5c4602e96175f275612f367217e))
 - **tools:** close a timed-out command's pipes, and number lines as git does ([`c14096d`](https://github.com/sairambabu979-sys/multistep-agent/commit/c14096d543e49e0a6ffb1ce96b3593fecc82041e))
 - **service:** refuse bad input and damaged state files instead of failing ([`cecccac`](https://github.com/sairambabu979-sys/multistep-agent/commit/cecccace69d05d567d32229b949e27234b23bc76))
@@ -16,12 +17,7 @@ by [git-cliff](https://git-cliff.org). Regenerate with `make changelog`; do not 
 ### Documentation
 
 - **changelog:** regenerate ([`31c9a64`](https://github.com/sairambabu979-sys/multistep-agent/commit/31c9a641f23dd5a0bbddde82cb69d14b96c8fcf7))
-
-## [0.2.1] - 2026-12-25
-
-### Bug fixes
-
-- the four problems the review of PR #23 found ([`efdfabd`](https://github.com/sairambabu979-sys/multistep-agent/commit/efdfabd028e1df9250e975a364c3f412d82b3bdf))
+- **changelog:** regenerate ([`c771893`](https://github.com/sairambabu979-sys/multistep-agent/commit/c7718930631a91240a7fded4d88154c5fbdeec5f))
 
 ### Build and tooling
 
