@@ -60,7 +60,7 @@ it stopped and does not pay for a model call twice. The full table of stages is 
 
 ## What it has shown with the real model
 
-Ten runs on small tasks, each capped at $5. Several planted a bug or a review finding on
+Thirteen runs on small tasks, each capped at $5. Several planted a bug or a review finding on
 purpose, to see whether the stage meant to catch it would. [Full record](https://github.com/sairambabu979-sys/multistep-agent/blob/main/docs/live-runs.md).
 
 | Run | Cost | What happened |
@@ -69,18 +69,21 @@ purpose, to see whether the stage meant to catch it would. [Full record](https:/
 | live-2 | $0.40 | Killed mid-run and resumed: no finished model call ran again |
 | live-3 | $0.64 | The Coder noticed the CSV writer did not quote commas, and fixed it |
 | live-4 | $1.03 | Killed mid-run: no finished step of any kind ran again |
+| live-5 | $0.27 | The same planted bug as live-6, on older code, with the same result |
 | live-6 | $0.25 | First real review findings. **The planted bug was not caught**: the task never ruled it out |
 | live-7 | $0.55 | A planted bug was caught by the Tester's tests and fixed by the Coder |
 | live-8 | $0.58 | A planted performance bug was caught by the Tester's tests, which small offline tests miss |
 | live-9 | $0.57 | First real negotiation: a false blocking finding was argued and withdrawn |
 | live-10 | $0.64 | A repro test disproved a false finding, and the Arbiter dismissed another |
 | live-11 | $0.60 | A true finding was upheld by a failing repro test, fixed, and released by a person |
+| live-12 | $0.48 | Killed while the Coder worked: it carried on from its fifth of eight turns |
+| live-13 | $0.66 | Killed while the Tester worked: it carried on from its eleventh of thirteen turns |
 
 ## Where it falls short
 
 - **No measured success rate yet.** The [eval](https://github.com/sairambabu979-sys/multistep-agent/blob/main/docs/guide.md#the-eval-plan-11) (20 tasks
   with hidden tests, and a rule for judging the Reviewer written before any results) has
-  not been run. Ten runs show the parts work; they do not show how often it gets a task
+  not been run. Thirteen runs show the parts work; they do not show how often it gets a task
   right.
 - **The Reviewer has not yet caught a real bug on its own.** The real defects in live-7 and
   live-8 were caught by the Tester's tests. The review findings that led to a fix (live-11)

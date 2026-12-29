@@ -568,7 +568,7 @@ Each milestone is a vertical slice that merges green. The sizes are relative [Gu
 | **M3** ✅ | **LLM gateway:** streaming, structured outputs, retries, refusal fallback, budget ledger, FakeLLM, cassettes, append-only `Transcript` | Contract tests green ✅. One cassette recorded against the real API and replayed offline ✅ (`tests/cassettes/live/ping.json`). | M |
 | **M4** ✅ | **Sandbox + tools + capabilities** | I-12 and I-13 green. Fuzzed path-confinement property test. | M |
 | **M5** ✅ | **Preferences skill:** schema, layered store, conflict detection, checkers, rendering, CLI | Merge-law properties. I-16 green. `msa prefs` commands work. | M |
-| **M6** ✅ | **Planner + Coder + VERIFYING:** first end-to-end slice | I-01 and I-02 green against a FakeLLM, with the real sandbox ✅ (I-14 too). Live runs resolve fixture tasks ✅: ten with the real model, through the `live run` workflow (README); live-3 and live-11 were approved by a person and published. | L |
+| **M6** ✅ | **Planner + Coder + VERIFYING:** first end-to-end slice | I-01 and I-02 green against a FakeLLM, with the real sandbox ✅ (I-14 too). Live runs resolve fixture tasks ✅: thirteen with the real model, through the `live run` workflow (README); live-3 and live-11 were approved by a person and published. | L |
 | **M7** ✅ | **Tester:** blind authoring, fail-before/pass-after, flakes, triage, weakened-test guard, parallel BUILDING | I-03, I-04, I-15 and I-17 green ✅, with triage, the guard and blindness, against a FakeLLM and the real sandbox (ADR-012, ADR-013). | L |
 | **M8** ✅ | **Reviewer + negotiation + arbitration** | I-05 to I-10 green ✅, with the ladder's rungs, the plan gate (`msa approve`) and rulings (`msa rule`). Negotiation invariants hold under property tests ✅ (ADR-014). | L |
 | **M9** 🟡 | **Eval harness + ablations + run report** | Built ✅: the 20-task corpus with hidden tests (`msa eval check`: all fit), arms B and D, scoring, the report, and the pre-registered rule (`evals/decision.toml`). Arms A and C are dropped (§11). Not done: the paid eval itself, so no report is published and the rule has not been applied. | M |
@@ -598,7 +598,7 @@ The order is deliberate. The FSM, durability, and sandbox come before any prompt
 | D3 | Plan gate default | `auto`, with `human` available | A human gate on every run kills throughput. Use it for risky repos. |
 | D4 | Escalation default | `human` | An LLM arbiter ruling on its own peers' disputes is the weakest link. Default to human until evals show the arbiter can be trusted. |
 | D5 | Default sandbox | Local worktree for your own repos. Container required for anything else. | Docker as a hard dependency raises friction. Running untrusted code without it is not acceptable. **Done:** `[sandbox].backend`, default `local`, `container` fails closed without a runtime (ADR-019). |
-| D6 | Default budget per run | $5 and 45 min wall-clock | Kept for v0.1.0: the ten live runs on the fixture repository cost $0.25 to $1.03. Re-set after the M9 eval from the measured cost per resolved task |
+| D6 | Default budget per run | $5 and 45 min wall-clock | Kept for v0.1.0: the live runs on the fixture repository cost $0.25 to $1.03. Re-set after the M9 eval from the measured cost per resolved task |
 | D7 | Publishing (push/PR) | Out of scope until M10, behind a flag | It is an outward-facing action. **Done:** `[publish].mode` and `msa approve --publish`, default `local` (ADR-018). |
 
 ---

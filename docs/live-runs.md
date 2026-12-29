@@ -3,8 +3,8 @@
 Every run with the real model so far, in order. The README sums them up; this is the full
 record, with what each one showed and what changed because of it.
 
-**With the real model** it has run ten times (recorded below), from the manual `live run`
-workflow (`.github/workflows/live-run.yml`), each run stopping at the release approval:
+**With the real model** it has run thirteen times (recorded below), from the manual `live
+run` workflow (`.github/workflows/live-run.yml`), each run stopping at the release approval:
 
 - **live-1** cost $0.53 of a $5 cap. Unit tests caught a bug in the Tester's own acceptance
   test, and the Tester fixed it. Its integration suite had network: the runner refused the
@@ -150,6 +150,21 @@ passes it (`tests/integration/test_live_run_seeded.py`).
   upheld finding: "calls `restock` for each" line, the opposite of the delivered code. A
   revised run's PR now says its summary is the plan's approach and lists what each revision
   changed.
+
+- **live-5** was queued before live-6 and ran after live-10: it waited fourteen hours behind
+  live-4's unapproved release, which then still held up the next run. It repeated live-6's
+  seeded run, on the code it was queued with, for $0.27, and showed the same. The Reviewer
+  raised two advisory findings, the plan's missing tests (minor) and the split on every comma
+  (nit), and nothing caught the planted bug, which the task does not rule out. Its PR
+  overclaims as live-6's did, being older than that fix.
+- **live-12** ran `restock` with nothing planted and cost $0.48. It was SIGKILLed at seq 6
+  with the Coder mid-invocation, then resumed. None of the 5 effects answered before the kill
+  started again, and the Coder's resumed invocation replayed 4 of its 8 turns. Every gate
+  passed, the Reviewer raised nothing, and the run completed with 0 revisions once its
+  release was approved.
+- **live-13** ran the same task and was killed at the same point for $0.66, with the Tester
+  mid-invocation this time. Again none of the 5 answered effects started again, and the
+  Tester replayed 10 of its 13 turns. It completed with 0 revisions and no findings.
 
 The workflow's `release` job is a live run's human gate. It waits in the `live-release`
 environment until that environment's required reviewer approves it in GitHub. It then
