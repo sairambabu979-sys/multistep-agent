@@ -20,7 +20,8 @@ arbiter = { effort = "max" }
 base_url = "https://api.anthropic.com"  # explicit, so ANTHROPIC_BASE_URL is never picked up
 max_tokens = 64000      # streamed, so large outputs do not hit HTTP timeouts
 min_output_tokens = 1024
-max_retries = 2         # SDK retries before a response starts; gateway retries mid-stream
+max_retries = 6         # the SDK's before a response starts, the gateway's mid-stream: they
+                        # outlast about 20 s offline, and then the run pauses (ADR-025)
 retry_backoff_seconds = 2.0  # the gateway's wait before a mid-stream retry, doubling
 timeout_seconds = 600
 fallbacks = "default"   # on a refusal, the server re-runs on a model chosen by category

@@ -7,6 +7,7 @@
         end_turn   : validate the structured answer, return it with the spend
         refusal    : raise InvocationRefused (spend included)
         anything else, or budget/turn limits : raise InvocationFailed (spend included)
+    the API answers with an error instead    : raise InvocationUnavailable (spend included)
 
 Every request follows the current API's rules for this model family (ADR-008):
 - adaptive thinking (it cannot be disabled), with effort set explicitly per role, and
@@ -131,7 +132,13 @@ class InvocationError(Exception):
 
 
 class InvocationFailed(InvocationError):
-    """No answer: an API error, a malformed answer, or a budget or turn limit."""
+    """No answer: a malformed one, or a budget or turn limit."""
+
+
+class InvocationUnavailable(InvocationError):
+    """The API could not be used, after the retries. Every API error counts: an empty
+    credit balance and a spend limit arrive as the same 400 as a malformed request, and the
+    message, which its reference says not to match on, is all that tells them apart."""
 
 
 class InvocationRefused(InvocationError):
@@ -231,6 +238,9 @@ class Gateway:
                 raise
             except InvocationFailed:
                 span.set_attribute("msa.outcome", "failed")
+                raise
+            except InvocationUnavailable:
+                span.set_attribute("msa.outcome", "unavailable")
                 raise
             finally:
                 span.set_attribute("msa.turns", len(run.turns))
@@ -408,7 +418,11 @@ class _Run[O: BaseModel]:
             except LlmError as exc:
                 if not (exc.retryable and exc.mid_stream and retries < api.max_retries):
                     attempts = f" after {retries + 1} attempts" if retries else ""
-                    raise self._fail(f"turn {index} failed{attempts}: {exc}") from exc
+                    raise InvocationUnavailable(
+                        f"turn {index} failed{attempts}: {exc}",
+                        spend=self.spend,
+                        turns=tuple(self.turns),
+                    ) from exc
             await self.gateway.sleep(api.retry_backoff_seconds * 2**retries)
             retries += 1
 

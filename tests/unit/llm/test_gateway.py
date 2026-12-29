@@ -16,6 +16,7 @@ from msa.llm.gateway import (
     Gateway,
     InvocationFailed,
     InvocationRefused,
+    InvocationUnavailable,
     Tool,
     ToolOutput,
 )
@@ -244,12 +245,22 @@ def test_the_turn_limit_is_enforced() -> None:
         run(client, max_turns=2)
 
 
-def test_an_api_error_fails_the_invocation_and_keeps_earlier_spend() -> None:
-    client = fake.ScriptedClient(
-        tool_turn(fake.tool_use("a", "read_file", {"path": "x"})),
+@pytest.mark.parametrize(
+    "error",
+    [
         LlmError("overloaded", "busy", status=529),
-    )
-    with pytest.raises(InvocationFailed, match="turn 1 failed: overloaded: busy") as info:
+        LlmError("auth", "invalid x-api-key", status=401),
+        LlmError("other", "check your payment details", status=402),
+        # An empty balance and a spend limit: the same 400 as a malformed request.
+        LlmError("bad_request", "Your credit balance is too low", status=400),
+    ],
+    ids=lambda error: error.kind,
+)
+def test_an_api_error_makes_the_invocation_unavailable_and_keeps_earlier_spend(
+    error: LlmError,
+) -> None:
+    client = fake.ScriptedClient(tool_turn(fake.tool_use("a", "read_file", {"path": "x"})), error)
+    with pytest.raises(InvocationUnavailable, match=f"turn 1 failed: {error}") as info:
         run(client)
     assert info.value.spend.usd_micros == 1_400
 
@@ -259,7 +270,7 @@ def test_results_recorded_unmasked_are_masked_when_replayed() -> None:
     secret = "ghp_" + "a1B2" * 9
     turn = tool_turn(fake.tool_use("a", "read_file", {"path": "x"}))
     store = MemoryResponseStore()
-    with pytest.raises(InvocationFailed):
+    with pytest.raises(InvocationUnavailable):
         run(fake.ScriptedClient(turn, LlmError("overloaded", "busy", status=529)), store=store)
     old = {"type": "tool_result", "tool_use_id": "a", "content": secret}
     store.put_results("run-1:9:0", 0, [old])
@@ -298,7 +309,7 @@ def run_recording_sleeps(
     gateway = Gateway(client, config(max_retries=max_retries), sleep=sleep)
     try:
         return sleeps, asyncio.run(gateway.invoke(invocation()))
-    except InvocationFailed as exc:
+    except InvocationUnavailable as exc:
         return sleeps, exc
 
 
@@ -314,7 +325,7 @@ def test_mid_stream_failures_are_retried_with_doubling_backoff() -> None:
 def test_mid_stream_retries_are_bounded_by_max_retries() -> None:
     client = fake.ScriptedClient(mid_stream(), mid_stream(), mid_stream())
     sleeps, error = run_recording_sleeps(client)
-    assert isinstance(error, InvocationFailed)
+    assert isinstance(error, InvocationUnavailable)
     assert str(error) == "turn 0 failed after 3 attempts: overloaded: cut off"
     assert sleeps == [2.0, 4.0]
 
@@ -330,7 +341,7 @@ def test_mid_stream_retries_are_bounded_by_max_retries() -> None:
 )
 def test_other_failures_are_not_retried(error: LlmError, max_retries: int) -> None:
     sleeps, failed = run_recording_sleeps(fake.ScriptedClient(error), max_retries=max_retries)
-    assert isinstance(failed, InvocationFailed)
+    assert isinstance(failed, InvocationUnavailable)
     assert str(failed) == f"turn 0 failed: {error}"
     assert sleeps == []
 
@@ -611,7 +622,7 @@ def test_a_replayed_turn_reuses_its_tool_results_instead_of_running_them_again()
         tool_turn(fake.tool_use("a", "read_file", {"path": "x"})),
         LlmError("connection", "the process died here", mid_stream=False),
     )
-    with pytest.raises(InvocationFailed):
+    with pytest.raises(InvocationUnavailable):
         run(crashed, store=store, tools=(tool,))
     resumed = fake.ScriptedClient(fake.answer(VERDICT))
     result = run(resumed, store=store, tools=(tool,))

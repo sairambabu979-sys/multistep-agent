@@ -147,8 +147,9 @@ class ApiConfig(Frozen):
     min_output_tokens: PositiveInt = 1024  # below this, a turn is not worth starting
     # Retries per request: the SDK's (408/409/429/5xx, connection errors) before a response
     # starts, and the gateway's for failures after the stream started, which the SDK cannot
-    # retry. The gateway waits retry_backoff_seconds, doubling each time.
-    max_retries: NonNegativeInt = 2
+    # retry. The gateway waits retry_backoff_seconds, doubling each time. Six outlast a
+    # dropped network of about 20 s; a longer one pauses the run (ADR-025).
+    max_retries: NonNegativeInt = 6
     retry_backoff_seconds: PositiveFloat = 2.0
     timeout_seconds: PositiveFloat = 600.0
     fallbacks: str  # "default": route refusals by category on the server

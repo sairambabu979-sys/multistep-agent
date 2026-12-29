@@ -189,7 +189,7 @@ class Harness:
             repo=str(self.repo), state_dir=str(self.state_dir), task=self.task
         )
 
-    def _interpreter(self, client: RoleScripts, journal: SqliteJournal) -> Interpreter:
+    def interpreter(self, client: RoleScripts, journal: SqliteJournal) -> Interpreter:
         return live.interpreter(
             self.environment,
             self.config,
@@ -209,7 +209,7 @@ class Harness:
         ``APPROVER`` approves it the way ``msa approve`` would, and the run publishes."""
         journal = SqliteJournal(self.state_dir / "runs.db")
         final = asyncio.run(
-            self._interpreter(client, journal).start(
+            self.interpreter(client, journal).start(
                 run_id=RUN,
                 task_digest=self.environment.task_digest,
                 limits=self.config.limits.to_limits(),
@@ -225,7 +225,7 @@ class Harness:
     ) -> tuple[RunState, SqliteJournal]:
         """Carry on with a parked (or crashed) run, as ``msa resume`` would."""
         journal = SqliteJournal(self.state_dir / "runs.db")
-        final = asyncio.run(self._interpreter(client, journal).resume(RUN))
+        final = asyncio.run(self.interpreter(client, journal).resume(RUN))
         if approve_release:
             final = self._approve(final, client, journal)
         return final, journal
@@ -243,7 +243,7 @@ class Harness:
             return state
         at = state.updated_at + timedelta(minutes=5)
         self.answer(journal, ReleaseApproved(at=at, effect_id=gate.id, by=APPROVER))
-        return asyncio.run(self._interpreter(client, journal).resume(RUN))
+        return asyncio.run(self.interpreter(client, journal).resume(RUN))
 
     @property
     def run_dir(self) -> Path:

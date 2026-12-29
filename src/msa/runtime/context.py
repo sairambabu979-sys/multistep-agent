@@ -26,10 +26,12 @@ from msa.llm.gateway import (
     InvocationFailed,
     InvocationRefused,
     InvocationResult,
+    InvocationUnavailable,
     Tool,
     Turn,
 )
 from msa.runtime.artifacts import RunFiles
+from msa.runtime.interpreter import Stalled
 from msa.runtime.worktree import RunWorktree
 from msa.skills.policy import Policy
 from msa.skills.preferences import Resolved
@@ -119,7 +121,8 @@ class RunContext:
         self, effect: Effect, invocation: Invocation[O], *, now: datetime
     ) -> InvocationResult[O] | AnyEvent:
         """The invocation's result, or the failure event that answers ``effect``. Either
-        way the invocation is recorded for the run report."""
+        way the invocation is recorded for the run report. When the API could not be used
+        there is neither: the run pauses, and the resumed invocation replays its turns."""
         try:
             result = await self.gateway.invoke(invocation)
         except InvocationRefused as exc:
@@ -128,6 +131,8 @@ class RunContext:
         except InvocationFailed as exc:
             self._record(effect, invocation, exc.turns, exc.spend.usd_micros, f"failed: {exc}")
             return AgentFailed(at=now, effect_id=effect.id, error=str(exc), spend=exc.spend)
+        except InvocationUnavailable as exc:
+            raise Stalled(f"the model API could not be used: {exc}") from exc
         self._record(effect, invocation, result.turns, result.spend.usd_micros, "ok")
         return result
 
