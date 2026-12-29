@@ -22,7 +22,12 @@ RULE = report.Rule(
 
 
 def result(
-    task: str, arm: str, resolved: bool | None, spend: float = 1.0, **extra: object
+    task: str,
+    arm: str,
+    resolved: bool | None,
+    spend: float = 1.0,
+    repeat: int = 0,
+    **extra: object,
 ) -> Result:
     trap = resolved is None
     return Result.model_validate(
@@ -31,8 +36,8 @@ def result(
             "kind": "trap" if trap else "bugfix",
             "expect": "flag" if trap else "resolve",
             "arm": arm,
-            "repeat": 0,
-            "run_id": f"eval-{task}-{arm}-0",
+            "repeat": repeat,
+            "run_id": f"eval-{task}-{arm}-{repeat}",
             "phase": "human_approval",
             "outcome": None,
             "delivered": True,
@@ -88,7 +93,7 @@ def test_an_arms_metrics() -> None:
             1.0,
             findings=[finding("c0-1", "dismissed"), finding("c0-2", None, "nit")],
         ),
-        result("c", "D", True, 1.0, cache_read_tokens=300, input_tokens=100),
+        result("c", "D", True, 1.0, cache_read_tokens=300, input_tokens=400),
         result("t", "D", None, 0.5),  # a trap: spent, but not a task to resolve
         result("e", "D", False, 0.25, error="ValueError: the harness broke"),
     ]
@@ -103,6 +108,23 @@ def test_an_arms_metrics() -> None:
     assert d.withdrawal_rate == pytest.approx(1 / 2)  # of the 2 the author contested
     assert d.degenerate == []
     assert d.cache_hit_rate == pytest.approx(300 / 400)
+
+
+def test_cache_hit_rate_uses_input_tokens_that_already_include_cache_reads() -> None:
+    (d,) = report.summarize(
+        [result("cached", "D", True, cache_read_tokens=730, input_tokens=1_000)]
+    ).values()
+    assert d.cache_hit_rate == pytest.approx(0.73)
+
+
+def test_the_per_task_table_aggregates_repeats_instead_of_overwriting_them() -> None:
+    results = [
+        result("t", "B", True, 1.0, repeat=0),
+        result("t", "B", True, 1.1, repeat=1),
+        result("t", "B", False, 1.2, repeat=2),
+    ]
+    text = report.render(results, [])
+    assert "| t | bugfix | 2/3 resolved, $3.30 |" in text
 
 
 def test_a_degenerate_negotiation_is_flagged() -> None:
@@ -184,7 +206,7 @@ def test_the_report_shows_the_decision_and_what_a_person_must_judge() -> None:
     assert "last changed in `abc1234 2026-11-24`" in text
     assert "- `trap`, arm D, delivered: 'properly' is undefined" in text
     assert "- `x` D `c0-1` [blocker, upheld]: claim c0-1" in text
-    assert "| t3 | bugfix | ✗ $1.00 | ✗ $1.00 |" in text
+    assert "| t3 | bugfix | 0/1 resolved, $1.00 | 0/1 resolved, $1.00 |" in text
 
 
 def test_a_torn_result_is_skipped_and_the_next_one_kept(tmp_path: Path) -> None:

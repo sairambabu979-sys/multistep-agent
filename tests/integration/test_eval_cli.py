@@ -124,7 +124,7 @@ def test_run_then_report(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
     assert reported.exit_code == 0, reported.output
     assert "# Eval report" in reported.output
     assert "**review** (arm D against B): **not enough evidence**." in reported.output
-    assert "| textkit-wrap-last-line | bugfix | ✓ $" in reported.output
+    assert "| textkit-wrap-last-line | bugfix | 1/1 resolved, $" in reported.output
 
 
 def test_an_effort_given_for_one_eval_reaches_every_request_and_every_record(

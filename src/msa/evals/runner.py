@@ -18,11 +18,11 @@ Results are appended to ``results.jsonl`` one line per run as each finishes, so 
 stops part-way (a crash, a budget cap) resumes where it stopped and never pays twice for a
 finished run.
 
-A run that raises (the harness, the model client or the scoring broke) is recorded with an
-``error`` and is not evidence; it is tried once more (``ATTEMPTS``), so one broken run does
-not leave an arm short of the results the decision rule needs. The errored attempt stays in
-``results.jsonl`` with what its model calls recorded spending, which counts against
-``max_total_usd``.
+A run that raises (the harness, the model client or the scoring broke), or pauses because
+the model API could not be used, is recorded with an ``error`` and is not evidence; it is
+tried once more (``ATTEMPTS``), so one broken run does not leave an arm short of the results
+the decision rule needs. The errored attempt stays in ``results.jsonl`` with what its model
+calls recorded spending, which counts against ``max_total_usd``.
 """
 
 from __future__ import annotations
@@ -40,6 +40,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from msa.agents.schemas import Plan
 from msa.config import MsaConfig
+from msa.core.effects import AwaitResume
 from msa.core.ids import RunId
 from msa.core.state import RunState
 from msa.core.values import Escalation, Phase
@@ -171,6 +172,32 @@ async def run_one(
         state = await _drive(environment, config, run_id, client_factory)
         record["wall_seconds"] = time.monotonic() - started
         delivered = state.phase in DELIVERED and state.head_tree is not None
+        if state.phase is Phase.PAUSED:
+            reason = next(
+                (
+                    effect.command.reason
+                    for effect in state.pending
+                    if isinstance(effect.command, AwaitResume)
+                ),
+                "the run paused before it produced a result",
+            )
+            spent = state.ledger.spent
+            return Result.model_validate(
+                record
+                | {
+                    "phase": state.phase.value,
+                    "outcome": _outcome(state),
+                    "delivered": False,
+                    "resolved": None if task.expect == "flag" else False,
+                    "spend_usd": spent.usd_micros / 1_000_000,
+                    "input_tokens": spent.input_tokens,
+                    "output_tokens": spent.output_tokens,
+                    "cache_read_tokens": sum(
+                        int(call.get("cache_read_tokens", 0)) for call in files.records(INVOCATIONS)
+                    ),
+                    "error": f"run paused without a result: {reason}",
+                }
+            )
         record |= await _score(task, state, repo, workdir, config)
     except Exception as exc:  # the eval goes on; this attempt is not evidence
         return Result.model_validate(

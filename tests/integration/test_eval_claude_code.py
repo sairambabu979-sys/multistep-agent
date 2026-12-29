@@ -55,18 +55,27 @@ wrap = pathlib.Path("{wrap}")
 if mode in ("good", "wrong"):
     new = {good!r} if mode == "good" else {wrong!r}
     wrap.write_text(wrap.read_text().replace({old!r}, new))
-if mode == "hang":
-    import subprocess, time
+report = json.loads({report!r})
+if mode in ("hang", "timeout-report"):
+    import signal, subprocess, time
     # A child that keeps stdout open and outlives this process unless its group is killed.
-    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)"])
-    pathlib.Path(os.environ["FAKE_CLAUDE_ARGS"] + ".child").write_text(str(child.pid))
+    if mode == "hang":
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)"])
+        pathlib.Path(os.environ["FAKE_CLAUDE_ARGS"] + ".child").write_text(str(child.pid))
+    else:
+        def finish_on_interrupt(*_):
+            print(json.dumps(report), flush=True)
+            raise SystemExit(130)
+
+        signal.signal(signal.SIGINT, finish_on_interrupt)
     time.sleep(300)
 if mode == "garbage":
     print("not json at all")
     sys.exit(1)
-report = json.loads({report!r})
 if mode == "error":
     report.update(is_error=True, subtype="error_max_budget_usd")
+if mode == "api-error":
+    report.update(is_error=True, subtype="error", terminal_reason="api_error")
 print("some log line")
 print(json.dumps(report))
 """
@@ -129,7 +138,7 @@ def test_a_right_change_is_delivered_resolved_and_its_spend_kept(
     assert result.resolved is True
     assert result.hidden_failed == []
     assert result.spend_usd == pytest.approx(0.42)
-    assert result.input_tokens == 120
+    assert result.input_tokens == 420
     assert result.output_tokens == 50
     assert result.cache_read_tokens == 300
     assert result.plan_risks == ["I kept the last line."]
@@ -169,6 +178,14 @@ def test_an_error_claude_code_reports_is_kept_with_its_spend(
 ) -> None:
     result = run("error", settings, tmp_path)
     assert result.outcome == "claude code: error_max_budget_usd"
+    assert result.spend_usd == pytest.approx(0.42)
+
+
+def test_an_api_error_claude_code_reports_is_identified_by_its_terminal_reason(
+    settings: MsaConfig, tmp_path: Path, fake: Path
+) -> None:
+    result = run("api-error", settings, tmp_path)
+    assert result.outcome == "claude code: api_error"
     assert result.spend_usd == pytest.approx(0.42)
 
 
@@ -230,6 +247,19 @@ def test_a_timeout_kills_claude_code_and_everything_it_started(
     while _alive(child) and time.monotonic() < deadline:
         time.sleep(0.05)
     assert not _alive(child)
+
+
+def test_a_timeout_keeps_spend_from_claude_codes_interrupt_report(
+    settings: MsaConfig, tmp_path: Path, fake: Path
+) -> None:
+    quick = settings.model_copy(
+        update={"limits": settings.limits.model_copy(update={"wall_clock_minutes": 0.02})}
+    )
+    result = run("timeout-report", quick, tmp_path)
+    assert result.outcome is not None
+    assert result.outcome.startswith("timed out")
+    assert result.spend_usd == pytest.approx(0.42)
+    assert result.input_tokens == 420
 
 
 def _alive(pid: int) -> bool:

@@ -15,11 +15,16 @@ from typing import Any
 import pytest
 
 from msa.config import MsaConfig
+from msa.core.events import PauseRequested
+from msa.core.ids import RunId
+from msa.core.state import RunState
+from msa.core.values import Phase
 from msa.evals import corpus, runner, scoring
 from msa.llm import fake
 from msa.llm.client import MessagesClient
 from msa.runtime.live import LiveEnvironment
 from msa.tools.workspace import content_hash
+from tests.support.driver import Driver
 from tests.support.llm import config as base_config
 from tests.support.runs import RoleScripts, create, read, tool_turn
 from tests.support.scripts import ROOT
@@ -197,6 +202,55 @@ def test_run_all_records_each_run_once_and_resumes_without_paying_twice(
         "textkit-wrap-last-line-B-0",
         "textkit-wrap-last-line-D-0",
     ]  # nothing ran twice
+
+
+def test_a_paused_api_attempt_is_not_evidence_and_is_retried(
+    settings: MsaConfig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    drive = runner._drive
+    attempts = 0
+
+    async def pause_once(
+        environment: LiveEnvironment,
+        config: MsaConfig,
+        run_id: RunId,
+        client_factory: runner.ClientFactory,
+    ) -> RunState:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            driver = Driver(run_id=str(run_id))
+            driver.intake()
+            driver.send(
+                PauseRequested(
+                    at=driver.tick(),
+                    by="msa",
+                    reason="the model API could not be used: credits",
+                    keeps_effects=True,
+                )
+            )
+            return driver.state
+        return await drive(environment, config, run_id, client_factory)
+
+    monkeypatch.setattr(runner, "_drive", pause_once)
+    results = asyncio.run(
+        runner.run_all(
+            [task("textkit-wrap-last-line")],
+            ["B"],
+            settings,
+            tmp_path,
+            scripts(GOOD),
+            budget_usd=5,
+        )
+    )
+
+    failed, recovered = results
+    assert failed.phase == Phase.PAUSED.value
+    assert failed.error == "run paused without a result: the model API could not be used: credits"
+    assert failed.resolved is False
+    assert recovered.error is None
+    assert recovered.resolved is True
+    assert attempts == 2
 
 
 def test_a_spending_cap_stops_new_runs(settings: MsaConfig, tmp_path: Path) -> None:

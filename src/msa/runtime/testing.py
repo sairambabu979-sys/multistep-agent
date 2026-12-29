@@ -73,6 +73,7 @@ from msa.runtime.worktree import RunWorktree
 from msa.tools.sandbox import Completed, LocalSandbox
 
 PYTEST_FAILED = 1
+TRIAGE_INPUTS = "triage-inputs.jsonl"
 PYTEST_COLLECTION_ERRORS = 2
 TEST_MODULES = ("test_*.py", "*_test.py")  # pytest's default python_files
 
@@ -512,7 +513,7 @@ class TestSuiteExecutor:
         self, effect: Effect, tree: TreeHash, now: datetime, found: Findings
     ) -> AnyEvent:
         ctx = self.context
-        draft = self._report(tree, found, "FAILED")
+        draft = self._triage_input(effect, tree, found)
         stored = ctx.files.read(PLAN_FILE)
         if stored is None:
             raise FileNotFoundError(f"{PLAN_FILE} is missing: no plan was implemented in this run")
@@ -539,6 +540,21 @@ class TestSuiteExecutor:
         triage = Triage(kind=kind, owner=owner)
         event = self._failed(effect, tree=tree, now=now, triage=triage, report=report)
         return event.model_copy(update={"spend": answer.spend})
+
+    def _triage_input(self, effect: Effect, tree: TreeHash, found: Findings) -> str:
+        """Reuse the exact report that produced any paid triage turns."""
+        files = self.context.files
+        for entry in files.records(TRIAGE_INPUTS):
+            if entry.get("effect") == effect.id:
+                digest = entry.get("report")
+                if not isinstance(digest, str):
+                    raise ValueError(f"{TRIAGE_INPUTS} has an invalid report for {effect.id}")
+                return files.text(Digest(digest))
+
+        report = self._report(tree, found, "FAILED")
+        digest = files.put(report)
+        files.record(TRIAGE_INPUTS, {"effect": effect.id, "report": digest})
+        return report
 
     def _failed(
         self,

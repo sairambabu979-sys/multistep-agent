@@ -316,6 +316,20 @@ def test_a_secret_in_the_testers_files_goes_back_to_the_tester(run: RunContext) 
     assert answer.owner is Owner.TESTER
 
 
+def test_unsafe_yaml_helpers_and_asyncio_shell_calls_are_blocking() -> None:
+    source = (
+        "import asyncio\n"
+        "import yaml\n"
+        "yaml.unsafe_load('data')\n"
+        "asyncio.create_subprocess_shell('command')\n"
+    )
+    found = code_issues("a.py", source, range(1, 5))
+    assert [(issue.line, issue.rule, issue.severity) for issue in found] == [
+        (3, "unsafe deserialization", "high"),
+        (4, "shell command", "high"),
+    ]
+
+
 def test_dependency_changes_are_listed_and_can_be_forbidden(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

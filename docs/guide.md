@@ -494,7 +494,11 @@ uv run msa eval report .msa/evals          # the metrics, and what the rule deci
   - For a person: whether each trap's plan named the real problem, and the findings the
     system acted on, so reviewer precision can be judged.
 - **The workflow.** The `eval` workflow runs it on demand, with a cap per run and on the
-  whole eval, after `msa eval check`.
+  whole eval, after `msa eval check`. It stops the spending command after five hours so the
+  report and checkpoint can upload before GitHub's six-hour job limit. To continue, dispatch
+  it again with the previous run's ID and the same commit, arms, tasks, caps and repeats.
+  The saved results are restored; their spend counts toward the total cap, and completed
+  runs are not repeated.
 
 No paid eval has run yet.
 

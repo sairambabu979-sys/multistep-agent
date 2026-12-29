@@ -16,6 +16,8 @@ GOOGLE = "AIza" + "SyD3x7Q9mZ2pL5kR8tV1nB4cH6jW0eY3uI8"
 STRIPE = "sk_live_" + "51HqLyjWDarjtT1zdp7dcXYZ"
 KEY_BLOCK = "-----BEGIN " + "RSA PRIVATE KEY-----"
 RANDOM = "q8Zr2Lx7Wk4Np9Tv3Hs6"
+GITLAB = "glpat-" + "a1B2c3D4e5F6g7H8i9J0"
+NPM = "npm_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
 
 
 @pytest.mark.parametrize(
@@ -27,8 +29,16 @@ RANDOM = "q8Zr2Lx7Wk4Np9Tv3Hs6"
         (f"SLACK={SLACK}", "slack token"),
         (f"maps_key = {GOOGLE}", "google api key"),
         (f"stripe.api_key = '{STRIPE}'", "stripe live key"),
+        (f'GITLAB_TOKEN = "{GITLAB}"', "gitlab token"),
+        (f'NPM_TOKEN = "{NPM}"', "npm token"),
         (KEY_BLOCK, "private key"),
         (f'DB_PASSWORD = "{RANDOM}"', "credential assignment"),
+        (f'SECRET_KEY = "{RANDOM}"', "credential assignment"),
+        (f'API_KEY: str = "{RANDOM}"', "credential assignment"),
+        (
+            f'DATABASE_URL = "postgresql://user:{RANDOM}@db.example/test"',
+            "credential assignment",
+        ),
         (f'"api_key": "{RANDOM}"', "credential assignment"),
     ],
 )
@@ -57,10 +67,18 @@ def test_placeholders_and_environment_reads_are_not_secrets(line: str) -> None:
 
 
 def test_matches_never_carry_the_secret() -> None:
-    text = "\n".join([f'k = "{AWS}"', f"t = {GITHUB}", f'password = "{RANDOM}"'])
+    text = "\n".join(
+        [
+            f'k = "{AWS}"',
+            f"t = {GITHUB}",
+            f"gitlab = {GITLAB}",
+            f"npm = {NPM}",
+            f'password = "{RANDOM}"',
+        ]
+    )
     for match in scan(text):
         rendered = match.render("app.py")
-        for secret in (AWS, GITHUB, RANDOM):
+        for secret in (AWS, GITHUB, GITLAB, NPM, RANDOM):
             assert secret not in rendered
             assert secret not in match.redacted
 
@@ -96,6 +114,18 @@ def test_masking_removes_every_secret_and_keeps_the_lines() -> None:
     assert len(masked.splitlines()) == len(text.splitlines())
     assert masked.splitlines()[2] == 'password = "[redacted secret: credential assignment]"'
     assert masked.endswith("after\n")
+
+
+def test_masking_handles_secret_key_annotations_and_database_urls() -> None:
+    text = (
+        f'SECRET_KEY = "{RANDOM}"\n'
+        f'API_KEY: str = "{RANDOM}"\n'
+        f'DATABASE_URL = "postgresql://user:{RANDOM}@db.example/test"\n'
+    )
+    masked = mask(text)
+    assert RANDOM not in masked
+    assert scan(masked) == []
+    assert len(masked.splitlines()) == len(text.splitlines())
 
 
 def test_masking_covers_a_key_cut_short_and_nothing_after_it() -> None:

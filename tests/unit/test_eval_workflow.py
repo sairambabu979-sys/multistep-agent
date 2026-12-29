@@ -50,6 +50,23 @@ def test_it_waits_its_turn_with_the_live_runs() -> None:
     assert job["concurrency"] == {"group": "live-run-spend", "cancel-in-progress": False}
 
 
+def test_a_partial_eval_can_be_resumed_from_its_checkpoint() -> None:
+    loaded = workflow()
+    inputs = loaded["on"]["workflow_dispatch"]["inputs"]
+    assert inputs["resume_run_id"]["required"] is False
+    assert loaded["permissions"]["actions"] == "read"
+    job = loaded["jobs"]["eval"]
+    configured = steps(job)
+    restore = configured["actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333"]
+    assert restore["if"] == "inputs.resume_run_id != ''"
+    assert restore["with"]["name"] == "eval"
+    assert restore["with"]["run-id"] == "${{ inputs.resume_run_id }}"
+    assert "manifest.json" in configured["Verify the eval inputs"]["run"]
+    assert "300m" in configured["The eval (real model)"]["run"]
+    upload = configured["actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"]
+    assert "manifest.json" in str(upload)
+
+
 def test_inputs_reach_the_scripts_as_environment_variables_only() -> None:
     job = workflow()["jobs"]["eval"]
     for step in job["steps"]:

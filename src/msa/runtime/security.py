@@ -7,9 +7,10 @@ repository's existing debt never blocks a run, and nothing the run adds escapes:
    Always blocking.
 2. **Insecure code** in the added lines of Python files, found in the syntax tree, never by
    matching text: ``eval``/``exec``, shell commands (``shell=True``, ``os.system``,
-   ``os.popen``), unpickling, ``yaml.load`` without a safe loader, TLS verification turned
-   off. These block. Weak hashes without ``usedforsecurity=False``, ``tempfile.mktemp``,
-   world-writable modes and ``debug=True`` are reported but do not block.
+   ``os.popen``, ``asyncio.create_subprocess_shell``), unpickling, unsafe YAML loaders,
+   TLS verification turned off. These block. Weak hashes without
+   ``usedforsecurity=False``, ``tempfile.mktemp``, world-writable modes and ``debug=True``
+   are reported but do not block.
 3. **Dependencies.** A changed manifest (``pyproject.toml``, ``requirements*.txt``, lock
    files, ``package.json``...) is always listed, so the person approving sees it. With
    ``[security].forbid_new_dependencies`` it blocks. The pinned Python dependencies the
@@ -148,7 +149,14 @@ def _is_const(node: ast.expr | None, value: object) -> bool:
     return isinstance(node, ast.Constant) and node.value is value
 
 
-_SHELL = {"os.system", "os.popen", "commands.getoutput", "subprocess.getoutput"}
+_SHELL = {
+    "asyncio.create_subprocess_shell",
+    "os.system",
+    "os.popen",
+    "commands.getoutput",
+    "subprocess.getoutput",
+    "subprocess.getstatusoutput",
+}
 _SUBPROCESS = {
     "subprocess.run",
     "subprocess.call",
@@ -156,7 +164,15 @@ _SUBPROCESS = {
     "subprocess.check_output",
     "subprocess.Popen",
 }
-_UNPICKLE = {"pickle.load", "pickle.loads", "cPickle.load", "cPickle.loads", "dill.loads"}
+_UNSAFE_DESERIALIZATION = {
+    "pickle.load",
+    "pickle.loads",
+    "cPickle.load",
+    "cPickle.loads",
+    "dill.loads",
+    "yaml.unsafe_load",
+    "yaml.unsafe_load_all",
+}
 _SAFE_YAML = {"SafeLoader", "CSafeLoader", "BaseLoader"}
 _WEAK_HASH = {"hashlib.md5", "hashlib.sha1"}
 _HTTP = ("requests.", "httpx.")
@@ -172,7 +188,7 @@ def _call_issues(call: ast.Call, name: str) -> Iterable[tuple[Severity, str, str
         yield "high", "shell command", f"`{name}()` runs its argument through a shell"
     elif name in _SUBPROCESS and _is_const(_keyword(call, "shell"), True):
         yield "high", "shell command", f"`{name}(shell=True)`: pass an argv list instead"
-    elif name in _UNPICKLE:
+    elif name in _UNSAFE_DESERIALIZATION:
         yield "high", "unsafe deserialization", f"`{name}()` can run code from its input"
     elif name == "yaml.load":
         loader = _keyword(call, "Loader") or (call.args[1] if len(call.args) > 1 else None)

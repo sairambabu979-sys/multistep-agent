@@ -9,7 +9,8 @@ and every refused request is written to the audit log first.
 
 Errors are JSON ``{"detail": ...}``: 401 without a valid token, 403 below the role a route
 needs, 404 for an unknown run or file, 409 when the core refuses the action (the run is
-not waiting for it, or it is already over), 422 for a malformed request.
+not waiting for it, or it is already over), 422 for a malformed request, 503 when a
+resumed run could not be handed to its Temporal driver.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ import json
 import logging
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
-from contextlib import asynccontextmanager, contextmanager, suppress
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated, Any, Literal, cast
@@ -565,9 +566,18 @@ async def change(
         with svc.journal() as opened:
             environment = opened.environment(rid)
         result["run"]["driving"] = True
-        with suppress(AlreadyDriven):  # by a process that carries on with it, answer and all
+        try:
             await bridge.adopt(rid, environment)  # nothing drove it: a workflow does now
-            result["driver"] = "temporal"
+        except AlreadyDriven as exc:
+            raise HTTPException(
+                status_code=503,
+                detail=(
+                    f"Run {rid} was resumed in the journal, but Temporal handover is incomplete: "
+                    f"{exc}. The run is not confirmed as driving; retry `msa resume {rid}` after "
+                    "the existing driver stops."
+                ),
+            ) from exc
+        result["driver"] = "temporal"
     return result
 
 
