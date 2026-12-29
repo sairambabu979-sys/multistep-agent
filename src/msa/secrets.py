@@ -8,10 +8,11 @@ The scanner is used wherever text crosses a trust boundary:
 - every line a change adds, in SECURITY_REVIEW;
 - the final patch, in FINAL_VERIFICATION.
 
-The rules favour precision. A provider's key format (AWS, GitHub, Anthropic, Slack, Google,
-Stripe, private key blocks) is matched exactly. A generic ``password = "..."`` assignment
-counts only if the value looks random (entropy) and is not a placeholder. A missed secret
-is possible; a flood of false alarms would teach people to ignore the gate.
+The rules favour precision. Provider formats (AWS, GitHub, GitLab, npm, Anthropic, OpenAI,
+Slack, Google, Stripe and private key blocks) are matched directly. Generic credential
+assignments, typed declarations and database URLs count only when the value or embedded
+password looks random (entropy) and is not a placeholder. A missed secret is possible; a
+flood of false alarms would teach people to ignore the gate.
 
 A match never carries the secret. ``Match.redacted`` keeps the first four characters and
 the length, which is enough to find the line and too little to use the key, because
@@ -25,11 +26,14 @@ import re
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
+from urllib.parse import parse_qs, unquote, urlsplit
 
 _PROVIDER_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("private key", re.compile(r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----")),
     ("aws access key id", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
     ("github token", re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{60,})")),
+    ("gitlab token", re.compile(r"\b(?:glpat|gldt)-[A-Za-z0-9_-]{20,}\b")),
+    ("npm token", re.compile(r"\bnpm_[A-Za-z0-9_-]{36,}\b")),
     ("anthropic api key", re.compile(r"\bsk-ant-[A-Za-z0-9_-]{20,}")),
     ("openai api key", re.compile(r"\bsk-(?!ant-)(?:proj-)?[A-Za-z0-9_-]{32,}")),
     ("slack token", re.compile(r"\bxox[abposr]-[A-Za-z0-9-]{10,}")),
@@ -40,8 +44,9 @@ _PROVIDER_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
 _ASSIGNMENT = re.compile(
     r"""(?ix)
     (?<![a-z0-9_.-])  # start only where a name does, so a long unbroken line stays linear
-    (?P<name>[a-z0-9_.-]*(?:password|passwd|secret|api[_-]?key|access[_-]?key|auth[_-]?token|token))
-    ["']?\s*[:=]\s*
+    (?P<name>[a-z0-9_.-]*(?:password|passwd|secret(?:[_-]?key)?|api[_-]?key|access[_-]?key|
+    auth[_-]?token|token|(?:database|db)[_-]?(?:url|uri)|connection[_-]?(?:string|url|uri)|dsn))
+    ["']?\s*(?::\s*[a-z_][a-z0-9_.*\[\], |]*?)?\s*(?::|=)\s*
     (?P<quote>["'])(?P<value>[^"'\s]{12,})(?P=quote)
     """
 )
@@ -69,6 +74,10 @@ _PLACEHOLDERS = (
     "sample",
 )
 MIN_ENTROPY_BITS = 3.5  # per character: random keys score 4 to 6, words about 2.5 to 3.5
+_CONNECTION_NAME = re.compile(
+    r"(?:database|db)[_-]?(?:url|uri)|connection[_-]?(?:string|url|uri)|dsn", re.IGNORECASE
+)
+_CONNECTION_PASSWORD = re.compile(r"(?i)(?:password|passwd|pwd)\s*=\s*([^;&\s]+)")
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,8 +108,29 @@ def _looks_secret(value: str) -> bool:
     return not any(p in lowered for p in _PLACEHOLDERS) and entropy(value) >= MIN_ENTROPY_BITS
 
 
+def _assignment_looks_secret(match: re.Match[str]) -> bool:
+    value = match["value"]
+    if _looks_secret(value):
+        return True
+    if not _CONNECTION_NAME.search(match["name"]):
+        return False
+    passwords = [m[1] for m in _CONNECTION_PASSWORD.finditer(value)]
+    try:
+        parsed = urlsplit(value)
+    except ValueError:  # malformed URL; still check the explicit connection-string form above
+        return any(_looks_secret(password) for password in passwords)
+    if parsed.password:
+        passwords.append(unquote(parsed.password))
+    passwords.extend(
+        unquote(password)
+        for key in ("password", "passwd", "pwd")
+        for password in parse_qs(parsed.query).get(key, [])
+    )
+    return any(_looks_secret(password) for password in passwords)
+
+
 def _generic(line: str) -> Iterable[str]:
-    return (m["value"] for m in _ASSIGNMENT.finditer(line) if _looks_secret(m["value"]))
+    return (m["value"] for m in _ASSIGNMENT.finditer(line) if _assignment_looks_secret(m))
 
 
 def scan_line(line: str, number: int) -> list[Match]:
@@ -123,7 +153,7 @@ def scan_lines(lines: Iterable[tuple[int, str]]) -> list[Match]:
 
 
 def _mask_assignment(match: re.Match[str]) -> str:
-    if not _looks_secret(match["value"]):
+    if not _assignment_looks_secret(match):
         return match[0]
     start, end = (i - match.start() for i in match.span("value"))
     return f"{match[0][:start]}[redacted secret: credential assignment]{match[0][end:]}"
