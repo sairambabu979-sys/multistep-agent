@@ -19,7 +19,7 @@ from msa.core import RunState
 from msa.core.events import EVENT_ADAPTER, EVENT_TYPES, AnyEvent, EventBase
 
 CURRENT_EVENT_VERSION = 1
-STATE_VERSION = 1
+STATE_VERSION = 2
 
 type Payload = dict[str, Any]
 type Upcaster = Callable[[Payload], Payload]

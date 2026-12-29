@@ -15,7 +15,7 @@ from msa.core.events import CancelRequested, RunAdmitted
 from msa.core.ids import EffectId, RunId
 from msa.core.values import Publication, PublishMode
 from msa.runtime.clock import LogicalClock
-from msa.runtime.codec import CodecError
+from msa.runtime.codec import STATE_VERSION, CodecError
 from msa.runtime.interpreter import Interpreter
 from msa.runtime.journal import (
     ROLLUP_COLUMNS,
@@ -284,7 +284,7 @@ def test_verify_detects_a_snapshot_that_disagrees_with_history(journal: SqlJourn
 
 def test_snapshots_of_another_state_version_are_ignored(journal: SqlJournal) -> None:
     final = simulate(journal, snapshot_every=2)
-    journal._run("UPDATE snapshots SET v = 0")
+    journal._run("UPDATE snapshots SET v = ?", (STATE_VERSION - 1,))
     assert list(journal.snapshots(RUN)) == []
     assert journal.load(RUN) == final  # rebuilt from events alone
 

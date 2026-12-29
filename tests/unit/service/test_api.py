@@ -421,9 +421,9 @@ def test_a_run_another_process_drives_is_not_handed_to_temporal(
         operator = auth(tokens["operator"])
         assert api.post("/api/runs/p1/pause", json={}, headers=operator).status_code == 200
         resumed = api.post("/api/runs/p1/resume", headers=operator)
-    assert resumed.status_code == 200, resumed.text
-    assert resumed.json()["run"]["driving"] is True
-    assert "driver" not in resumed.json()
+    assert resumed.status_code == 503, resumed.text
+    assert "resumed in the journal" in resumed.json()["detail"]
+    assert "not confirmed as driving" in resumed.json()["detail"]
 
 
 def test_the_stream_replays_every_event_then_ends(api: TestClient, tokens: dict[str, str]) -> None:

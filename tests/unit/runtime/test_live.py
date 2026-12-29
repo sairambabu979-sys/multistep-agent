@@ -6,7 +6,9 @@ from __future__ import annotations
 import asyncio
 import sys
 from collections.abc import Sequence
+from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -21,6 +23,7 @@ from msa.core.effects import (
     VerifyRelease,
 )
 from msa.core.events import (
+    AnyEvent,
     ReviewProduced,
     StaticAnalysisFailed,
     StaticAnalysisPassed,
@@ -29,11 +32,13 @@ from msa.core.events import (
 from msa.core.ids import EffectId, FindingId, RunId, TreeHash
 from msa.core.values import FailureKind, Owner
 from msa.llm import fake
-from msa.llm.gateway import Gateway
+from msa.llm.gateway import Gateway, Invocation
 from msa.llm.store import MemoryResponseStore
 from msa.runtime import live
+from msa.runtime.artifacts import PLAN_FILE
 from msa.runtime.context import RunContext, reservation
 from msa.runtime.intake import ValidationExecutor
+from msa.runtime.interpreter import Stalled
 from msa.runtime.roles import CoderExecutor, Revisions, TesterExecutor
 from msa.runtime.testing import Findings, TestSuiteExecutor, parse_junit
 from msa.runtime.verify import VerifyExecutor, check_argv, outside, pytest_configuration
@@ -325,6 +330,37 @@ def test_no_acceptance_tests_is_the_testers_problem_and_needs_no_model(run: RunC
     report = run.files.text(answer.report)
     assert "No acceptance tests were written" in report
     assert "tests/acceptance/" in report
+
+
+def test_triage_reuses_the_original_failure_report_after_a_pause(
+    run: RunContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run.files.write(
+        PLAN_FILE,
+        '{"summary":"test","steps":[{"description":"test","files":[]}],'
+        '"acceptance_criteria":["test"],"risks":[]}',
+    )
+    prompts: list[str] = []
+
+    async def unavailable(
+        _effect: Effect, invocation: Invocation[Any], *, now: datetime
+    ) -> AnyEvent:
+        prompts.append(invocation.prompt)
+        raise Stalled("model API unavailable")
+
+    monkeypatch.setattr(run, "invoke", unavailable)
+    executor = TestSuiteExecutor(run)
+    triage_effect = effect(RunUnitTests(tree=BASE, base_tree=BASE), 1_000)
+    for elapsed in ("0.1s", "9.9s"):
+        findings = Findings(sections=[f"## The repository's tests: {elapsed}"])
+        with pytest.raises(Stalled, match="model API unavailable"):
+            asyncio.run(executor._triage(triage_effect, BASE, T0, findings))
+
+    assert len(prompts) == 2
+    assert prompts[0] == prompts[1]
+    assert "0.1s" in prompts[0]
+    assert "9.9s" not in prompts[0]
+    assert len(run.files.records("triage-inputs.jsonl")) == 1
 
 
 def test_testing_runs_on_exactly_the_tree_and_says_what_it_removed(run: RunContext) -> None:

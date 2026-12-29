@@ -13,6 +13,7 @@ Layout::
         driver.lock              locked by the process that drives the run (ADR-025)
         effects.jsonl            one line per effect an executor started, before it ran
         invocations.jsonl        one line per agent invocation: role, turns, spend
+        triage-inputs.jsonl     each paid triage's original failure report, for replay
         verifications.jsonl      one line per verification: tree, passed, report digest
         report.md                the run report, written when the run ends
         patch.diff               the final change, when the run completes
