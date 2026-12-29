@@ -78,10 +78,12 @@ class TemporalBridge:
         self.driven.add(run_id)
 
     async def adopt(self, run_id: RunId, environment: dict[str, Any]) -> None:
-        """Hand a journaled run that nothing drives to a workflow."""
+        """Hand a journaled run to a workflow. Raises ``AlreadyDriven`` if another process
+        still drives it."""
         await _client_module().adopt_run(
             await self.client(),
             run_id,
+            environment=environment,
             clock=_clock(environment),
             snapshot_every=self.snapshot_every,
             task_queue=self.config.task_queue,

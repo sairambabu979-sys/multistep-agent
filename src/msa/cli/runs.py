@@ -299,7 +299,7 @@ def cancel(
     reason: Annotated[str, typer.Option()] = "cancelled by operator",
     db: Db = None,
 ) -> None:
-    """Journal a cancellation. A process still driving the run stops at its next commit."""
+    """Journal a cancellation. A process still driving the run stops within a second or so."""
     rid = RunId(run_id)
     with _journal(ctx, db) as journal:
         try:
@@ -322,14 +322,17 @@ def pause(
     by: By = None,
     db: Db = None,
 ) -> None:
-    """Pause a run: work in flight is cancelled and its budget released, and the clock
-    stops. `msa resume` continues it. A process still driving it stops at its next
-    commit. A run already waiting on a person cannot be paused: answer it or cancel it."""
+    """Pause a run: a process still driving it stops within a second or so, and the clock
+    stops. `msa resume` continues the interrupted step where it was, and nothing already
+    paid for is bought again. A run already waiting on a person cannot be paused: answer it
+    or cancel it."""
     rid = RunId(run_id)
     with _journal(ctx, db) as journal:
         try:
             state = journal.load(rid)
-            event = PauseRequested(at=SystemClock().stamp(state), by=_person(by), reason=reason)
+            event = PauseRequested(
+                at=SystemClock().stamp(state), by=_person(by), reason=reason, keeps_effects=True
+            )
             step = transition(state, event)
             _deliver(ctx, journal, rid, event, step.state)
         except TransitionRejected as exc:

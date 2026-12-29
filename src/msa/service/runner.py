@@ -1,9 +1,10 @@
 """Driving runs inside the service: started from the API, or resumed after an answer.
 
-At most one driver per run in this process; a second ``drive`` while one is going does
-nothing, and the run's journal (compare-and-set appends) guards against drivers in other
-processes, such as ``msa resume``. A driver that fails keeps its error for the API to
-report: the run itself stays journaled and resumable.
+At most one driver per run in this process; a second ``drive`` while one is going is
+remembered, and done when that one stops: it may be stopping already, for a pause that was
+just answered. The run's ``driver.lock`` keeps out drivers in other processes, such as
+``msa resume``. A driver that fails keeps its error for the API to report: the run itself
+stays journaled and resumable.
 """
 
 from __future__ import annotations
@@ -30,15 +31,19 @@ class Runner:
         self.journal = journal  # opens a connection to the run journal
         self.factory = factory
         self._tasks: dict[RunId, asyncio.Task[RunState]] = {}
+        self._again: set[RunId] = set()  # asked for while a driver was still going
         self.errors: dict[RunId, str] = {}
 
     def driving(self, run_id: RunId) -> bool:
+        """Whether a driver is at work on ``run_id``, or is about to be."""
         task = self._tasks.get(run_id)
-        return task is not None and not task.done()
+        return run_id in self._again or (task is not None and not task.done())
 
     def drive(self, run_id: RunId) -> bool:
-        """Resume ``run_id`` in the background. False if it is already being driven."""
+        """Resume ``run_id`` in the background. False if it is already being driven: then
+        it is resumed once that driver stops."""
         if self.driving(run_id):
+            self._again.add(run_id)
             return False
         self._launch(run_id, self._resume(run_id))
         return True
@@ -64,6 +69,9 @@ class Runner:
             return
         if (error := task.exception()) is not None:
             self.errors[run_id] = f"{type(error).__name__}: {error}"
+        if run_id in self._again:
+            self._launch(run_id, self._resume(run_id))
+            self._again.discard(run_id)
 
     async def _resume(self, run_id: RunId) -> RunState:
         with self.journal() as journal:

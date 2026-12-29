@@ -10,6 +10,7 @@ Layout::
     .msa/runs/<run>/
         artifacts/<sha256 hex>   content-addressed: plans, verification reports, patches
         plan.json                the plan the build follows (the last one produced)
+        driver.lock              locked by the process that drives the run (ADR-025)
         effects.jsonl            one line per effect an executor started, before it ran
         invocations.jsonl        one line per agent invocation: role, turns, spend
         verifications.jsonl      one line per verification: tree, passed, report digest
@@ -22,18 +23,25 @@ a crash can leave a record of an effect that then runs again, which the report t
 
 from __future__ import annotations
 
+import asyncio
+import fcntl
 import hashlib
 import json
 import os
 import tempfile
+import time
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
 from msa.core.ids import Digest
 from msa.lines import split_lines
+from msa.runtime.journal import AlreadyDriven
 
 PLAN_FILE = "plan.json"  # the plan the Coder implemented, which every later step follows
 SUMMARIES = "summaries.jsonl"  # every Coder and Tester answer, revisions included
+HANDOVER_SECONDS = 5.0  # a driver that was just told to stop needs a moment to do so
 
 
 class ArtifactMissing(LookupError):
@@ -65,6 +73,25 @@ class RunFiles:
     @classmethod
     def for_run(cls, state_dir: Path, run_id: str) -> RunFiles:
         return cls(state_dir / "runs" / run_id)
+
+    @asynccontextmanager
+    async def driving(self) -> AsyncIterator[None]:
+        """Held by the process that drives the run, so that no other pays for the same work
+        again. The system lets go of it when that process ends, however it ends."""
+        self.directory.mkdir(parents=True, exist_ok=True)
+        with (self.directory / "driver.lock").open("w") as lock:
+            give_up = time.monotonic() + HANDOVER_SECONDS
+            while True:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= give_up:
+                        raise AlreadyDriven(
+                            f"run {self.directory.name} is being driven by another process"
+                        ) from None
+                await asyncio.sleep(0.1)
+            yield
 
     # ---------- content-addressed artifacts
 

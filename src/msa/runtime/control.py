@@ -129,7 +129,8 @@ def answer(
 
 def pause(journal: Ledger, run_id: RunId, clock: Clock, *, by: str, reason: str) -> Done:
     state = journal.load(run_id)
-    return _commit(journal, state, PauseRequested(at=clock.stamp(state), by=by, reason=reason))
+    event = PauseRequested(at=clock.stamp(state), by=by, reason=reason, keeps_effects=True)
+    return _commit(journal, state, event)
 
 
 def cancel(journal: Ledger, run_id: RunId, clock: Clock, *, reason: str) -> Done:

@@ -132,6 +132,7 @@ def _adopt_on_temporal(ctx: typer.Context, rid: RunId, environment: dict[str, An
         lambda client: temporal.adopt_run(
             client,
             rid,
+            environment=environment,
             clock=clock,
             snapshot_every=snapshot_every,
             task_queue=config.task_queue,

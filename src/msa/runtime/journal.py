@@ -154,6 +154,10 @@ class JournalConflict(JournalError):
     """Another writer appended to this run first."""
 
 
+class AlreadyDriven(JournalError):
+    """Another process is driving this run."""
+
+
 class JournalCorrupt(JournalError):
     pass
 
@@ -220,6 +224,8 @@ class Journal(Protocol):
     def append(self, event: EventBase, state: RunState, *, snapshot: bool) -> None: ...
 
     def load(self, run_id: RunId) -> RunState: ...
+
+    def events(self, run_id: RunId, *, after: int = 0) -> list[AnyEvent]: ...
 
     def environment(self, run_id: RunId) -> dict[str, Any]: ...
 

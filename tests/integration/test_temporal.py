@@ -31,7 +31,7 @@ import signal
 import socket
 import time
 from collections import Counter
-from collections.abc import AsyncIterator, Coroutine, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Iterator
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
@@ -40,18 +40,20 @@ from typing import Any
 import pytest
 
 from msa.core import RunState
-from msa.core.effects import AwaitPlanApproval, AwaitReleaseApproval, Effect
+from msa.core.effects import AwaitPlanApproval, AwaitReleaseApproval, AwaitResume, Effect
 from msa.core.events import (
     AnyEvent,
     CancelRequested,
+    PauseRequested,
     PlanApproved,
     ReleaseApproved,
+    Resumed,
 )
 from msa.core.ids import EffectId, RunId
 from msa.core.values import OutcomeReason, Phase
 from msa.runtime.clock import EPOCH, LogicalClock
 from msa.runtime.codec import decode_state
-from msa.runtime.interpreter import Interpreter, Parked
+from msa.runtime.interpreter import DRIVER, Interpreter, Parked, Stalled
 from msa.runtime.journal import SqliteJournal, SqlJournal
 from msa.runtime.simulation import Profile, SimulatedEnvironment, SimulationConfig, digest
 from tests.support.factory import limits
@@ -99,14 +101,21 @@ def simulation(seed: int, profile: Profile = Profile.HAPPY) -> SimulationConfig:
 
 
 class People:
-    """The simulator, except that every question for a person parks."""
+    """The simulator, except that every question for a person parks, and that the Coder
+    does ``coding`` before it answers."""
 
-    def __init__(self, inner: SimulatedEnvironment) -> None:
-        self.inner = inner
+    def __init__(
+        self,
+        inner: SimulatedEnvironment,
+        coding: Callable[[EffectId], Awaitable[None]] | None = None,
+    ) -> None:
+        self.inner, self.coding = inner, coding
 
     async def execute(self, effect: Effect, *, now: datetime) -> AnyEvent:
         if effect.command.human:
             raise Parked(f"waiting for a person: {effect.command.kind}")
+        if effect.command.kind == "implement_plan" and self.coding is not None:
+            await self.coding(effect.id)
         return await self.inner.execute(effect, now=now)
 
 
@@ -115,6 +124,7 @@ def factory(
     *,
     people: bool = False,
     parks: list[RunState] | None = None,
+    coding: Callable[[EffectId], Awaitable[None]] | None = None,
 ) -> Factory:
     @asynccontextmanager
     async def make(
@@ -126,7 +136,7 @@ def factory(
         )
         yield Interpreter(
             journal,
-            People(world) if people else world,
+            People(world, coding) if people else world,
             clock=LogicalClock(),
             on_park=parks.append if parks is not None else None,
         )
@@ -301,6 +311,74 @@ def test_a_cancel_signal_ends_a_parked_run(store: Opener) -> None:
     assert final.outcome.reason is OutcomeReason.CANCELLED
     with store() as journal:
         assert journal.load(RUN) == final
+
+
+# ---------- a step that is interrupted, by an operator or by the model API (ADR-025)
+
+
+async def carry_on(client: Client) -> None:
+    """Resume the paused run, once it says that it is paused."""
+    gate = await parked_on(client, (AwaitResume,))
+    await send(client, RUN, Resumed(at=EPOCH, effect_id=gate.id, by="ada"))
+    question = await parked_on(client, (AwaitPlanApproval, AwaitReleaseApproval))
+    assert isinstance(question.command, AwaitReleaseApproval)
+    await send(client, RUN, ReleaseApproved(at=EPOCH, effect_id=question.id, by="ada"))
+
+
+def test_a_pause_stops_the_step_and_a_quick_resume_does_not_double_it(store: Opener) -> None:
+    log: list[str] = []
+
+    async def coding(_: EffectId) -> None:
+        log.append("started")
+        if len(log) == 1:
+            try:
+                await asyncio.Event().wait()  # until the pause reaches it
+            finally:
+                log.append("stopped")
+
+    async def scenario() -> RunState:
+        async with await WorkflowEnvironment.start_time_skipping() as env:
+            client = env.client
+            make = factory(Counter(), people=True, coding=coding)
+            async with worker(client, journal=store, factory=make):
+                handle = await begin(client, simulation(0))
+                while not log:
+                    await asyncio.sleep(0.05)
+                pause = PauseRequested(at=EPOCH, by="ada", reason="lunch", keeps_effects=True)
+                await send(client, RUN, pause)
+                await carry_on(client)
+                return decode_state(await handle.result())
+
+    assert within(scenario()).phase is Phase.COMPLETED
+    assert log == ["started", "stopped", "started"]  # never two at once
+
+
+def test_an_unusable_model_api_pauses_the_run_until_it_is_resumed(store: Opener) -> None:
+    attempts: list[EffectId] = []
+
+    async def coding(effect_id: EffectId) -> None:
+        attempts.append(effect_id)
+        if len(attempts) == 1:
+            raise Stalled("the model API could not be used: no route to host")
+
+    async def scenario() -> RunState:
+        async with await WorkflowEnvironment.start_time_skipping() as env:
+            client = env.client
+            make = factory(Counter(), people=True, coding=coding)
+            async with worker(client, journal=store, factory=make):
+                handle = await begin(client, simulation(0))
+                await carry_on(client)
+                return decode_state(await handle.result())
+
+    assert within(scenario()).phase is Phase.COMPLETED
+    assert attempts == [attempts[0]] * 2  # the same step, so what it bought is not bought again
+    with store() as journal:
+        (pause,) = [e for e in journal.events(RUN) if isinstance(e, PauseRequested)]
+        assert journal.verify(RUN).ok
+    assert (pause.by, pause.reason) == (
+        DRIVER,
+        "the model API could not be used: no route to host",
+    )
 
 
 # ---------- 4: a worker that dies

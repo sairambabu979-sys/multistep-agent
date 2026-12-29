@@ -6,6 +6,7 @@ run, so each gate is answered here through the API."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 import uuid
@@ -19,7 +20,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from msa.config import load_config
+from msa.config import TemporalConfig, load_config
 from msa.core.effects import Effect, RequestArbitration, RunIntegrationTests, RunNegotiationRound
 from msa.core.events import (
     AnyEvent,
@@ -31,7 +32,7 @@ from msa.core.ids import RunId
 from msa.core.values import FailureKind, PlanGate, PublishMode, Severity, Triage
 from msa.runtime.clock import LogicalClock
 from msa.runtime.interpreter import Interpreter, Parked
-from msa.runtime.journal import SqlJournal
+from msa.runtime.journal import AlreadyDriven, SqlJournal
 from msa.runtime.simulation import Profile, SimulatedEnvironment, SimulationConfig
 from msa.service.app import Settings, create_app
 from msa.service.tokens import Role, TokenError, TokenStore
@@ -353,6 +354,76 @@ def test_pause_and_resume_through_the_api(
     assert resumed.status_code == 200, resumed.text
     assert resumed.json()["event"]["kind"] == "resumed"
     assert wait_until_parked(api, tokens["viewer"], "p1")["phase"] == "human_approval"
+
+
+def test_a_resume_right_after_a_pause_does_not_strand_the_run(
+    settings: Settings, tokens: dict[str, str]
+) -> None:
+    """The first driver is still stopping when the run is to be driven again."""
+    log: list[str] = []
+
+    class SlowToStop(People):
+        async def execute(self, effect: Effect, *, now: datetime) -> AnyEvent:
+            if effect.command.kind == "implement_plan" and not log:
+                log.append("working")
+                try:
+                    await asyncio.Event().wait()
+                finally:
+                    log.append("stopping")
+                    await asyncio.sleep(0.5)
+                    log.append("stopped")
+            return await super().execute(effect, now=now)
+
+    @asynccontextmanager
+    async def slow(_: RunId, __: dict[str, Any], journal: SqlJournal) -> AsyncIterator[Interpreter]:
+        yield Interpreter(journal, SlowToStop(), clock=LogicalClock())
+
+    def until(last: str) -> None:
+        deadline = time.monotonic() + 10
+        while log[-1:] != [last]:
+            assert time.monotonic() < deadline, log
+            time.sleep(0.01)
+
+    operator = auth(tokens["operator"])
+    body = {"task": "Add farewell()", "run_id": "r1", "simulate": {"seed": 0}}
+    with TestClient(create_app(settings, factory=slow)) as api:
+        assert api.post("/api/runs", json=body, headers=operator).status_code == 200
+        until("working")
+        assert api.post("/api/runs/r1/pause", json={}, headers=operator).status_code == 200
+        until("stopping")  # the driver saw the pause, and nothing else stopped the work
+        assert api.post("/api/runs/r1/resume", headers=operator).status_code == 200
+        assert log[-1] == "stopping"
+        until("stopped")
+        final = wait_until_parked(api, tokens["viewer"], "r1")
+    assert (final["phase"], final["driver_error"]) == ("human_approval", None)
+
+
+def test_a_run_another_process_drives_is_not_handed_to_temporal(
+    settings: Settings, tokens: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Temporal:
+        """msa.runtime.temporal.client, for a run no workflow drives and a process does."""
+
+        async def connect(self, *_: str) -> None: ...
+
+        async def driving(self, *_: object) -> bool:
+            return False
+
+        async def adopt_run(self, *_: object, **__: object) -> None:
+            raise AlreadyDriven("run p1 is being driven by another process")
+
+    monkeypatch.setattr("msa.service.temporal._client_module", Temporal)
+    d = Driver(YEARS, run_id="p1")
+    d.intake()
+    journaled(settings, d)
+    on_temporal = replace(settings, temporal=TemporalConfig(address="temporal.invalid:7233"))
+    with TestClient(create_app(on_temporal, factory=parking)) as api:
+        operator = auth(tokens["operator"])
+        assert api.post("/api/runs/p1/pause", json={}, headers=operator).status_code == 200
+        resumed = api.post("/api/runs/p1/resume", headers=operator)
+    assert resumed.status_code == 200, resumed.text
+    assert resumed.json()["run"]["driving"] is True
+    assert "driver" not in resumed.json()
 
 
 def test_the_stream_replays_every_event_then_ends(api: TestClient, tokens: dict[str, str]) -> None:

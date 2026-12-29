@@ -4,28 +4,30 @@ reason, never a crash or a silent stall."""
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 from typer.testing import CliRunner
 
 from msa.cli import app
 from msa.core import RunState, TransitionRejected, transition
-from msa.core.effects import AwaitPlanApproval, Effect, RunUnitTests
+from msa.core.effects import AwaitPlanApproval, AwaitResume, Effect, RunUnitTests
 from msa.core.events import (
     AnyEvent,
-    CancelRequested,
     PlanApproved,
     StaticAnalysisPassed,
     UnitTestsPassed,
 )
 from msa.core.ids import EffectId, RunId
 from msa.core.values import OutcomeReason, Phase, PlanGate
-from msa.runtime.clock import LogicalClock, SystemClock
-from msa.runtime.interpreter import Interpreter, Observer, Parked
-from msa.runtime.journal import SqliteJournal
+from msa.runtime import control
+from msa.runtime.clock import Clock, LogicalClock, SystemClock
+from msa.runtime.interpreter import Interpreter, Observer, Parked, Stalled
+from msa.runtime.journal import JournalConflict, SqliteJournal
 from msa.runtime.simulation import (
     BASE,
     Profile,
@@ -268,20 +270,193 @@ def test_defensive_a_stale_answer_is_dropped_without_touching_the_journal(
         journal, SimulatedEnvironment(HAPPY), clock=LogicalClock(), observer=Watch()
     )
     stale = StaticAnalysisPassed(at=state.updated_at, effect_id=EffectId("run-1:1:0"), tree=BASE)
-    assert interpreter._commit(state, EffectId("run-1:1:0"), stale, {}) is state
+    assert interpreter._commit(state, EffectId("run-1:1:0"), stale) is state
     assert seen == ["unknown_effect"]
     assert journal.load(RUN) == state
 
 
-def test_defensive_cancelling_effects_without_running_tasks_is_harmless(
+# ---------- others write too (ADR-025)
+
+
+class Interrupted:
+    """The happy simulation, except that while the Coder works, ``act`` is done to the run
+    through another connection, as another process would. The Coder then answers after
+    ``answers_in`` seconds, or never. A pause parks, as it does in a live run."""
+
+    def __init__(
+        self, journal: SqliteJournal, act: Callable[[SqliteJournal], object], answers_in: float
+    ) -> None:
+        self.path, self.act, self.answers_in = journal.path, act, answers_in
+        self.log: list[str] = []
+        self._happy = SimulatedEnvironment(HAPPY)
+
+    async def execute(self, effect: Effect, *, now: datetime) -> AnyEvent:
+        if isinstance(effect.command, AwaitResume):
+            raise Parked("ask a person")
+        if effect.command.kind == "implement_plan":
+            self.log.append("started")
+            await asyncio.sleep(0.02)  # the Tester finishes: only the Coder is at work
+            with SqliteJournal(self.path) as theirs:
+                self.act(theirs)
+            try:
+                await asyncio.sleep(self.answers_in)
+            except asyncio.CancelledError:
+                await asyncio.sleep(0.02)  # stopping takes a moment
+                self.log.append("stopped")
+                raise
+        return await self._happy.execute(effect, now=now)
+
+
+NEVER = 60.0
+
+
+def _pause(journal: SqliteJournal, clock: Clock | None = None) -> None:
+    control.pause(journal, RUN, clock or LogicalClock(), by="grace", reason="lunch")
+
+
+def _pause_and_resume(journal: SqliteJournal) -> None:
+    _pause(journal)
+    control.resume(journal, RUN, LogicalClock(), by="grace")
+
+
+def _cancel(journal: SqliteJournal) -> None:
+    control.cancel(journal, RUN, LogicalClock(), reason="enough")
+
+
+@pytest.fixture
+def attentive(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("msa.runtime.interpreter.WATCH_SECONDS", 0.01)
+
+
+@pytest.mark.usefixtures("attentive")
+@pytest.mark.parametrize(
+    ("act", "phase", "event"),
+    [
+        (_pause, Phase.PAUSED, "PauseRequested"),
+        (_cancel, Phase.CANCELLED, "CancelRequested"),
+    ],
+)
+def test_work_stops_when_another_process_pauses_or_cancels_the_run(
+    journal: SqliteJournal, act: Callable[[SqliteJournal], object], phase: Phase, event: str
+) -> None:
+    executor = Interrupted(journal, act, NEVER)
+    seen: list[str] = []
+    settled: list[RunState] = []
+
+    class Watch(Observer):
+        def after_commit(self, event: AnyEvent, step: Any) -> None:
+            seen.append(type(event).__name__)
+
+    @asynccontextmanager
+    async def exclusive() -> AsyncIterator[None]:
+        executor.log.append("held")
+        yield
+        executor.log.append("released")
+
+    interpreter = Interpreter(
+        journal,
+        executor,
+        clock=LogicalClock(),
+        observer=Watch(),
+        on_park=settled.append,
+        on_outcome=settled.append,
+        exclusive=exclusive,
+    )
+    final = run(interpreter)
+    assert final.phase is phase
+    assert executor.log == ["held", "started", "stopped", "released"]
+    assert seen[-1] == event  # the timeline shows what others did
+    assert settled == [final] == [journal.load(RUN)]
+
+
+@pytest.mark.parametrize(
+    ("watch", "answers_in"),
+    [(0.01, 0.1), (NEVER, 0.0)],
+    ids=["seen-while-it-works", "seen-when-it-answers"],
+)
+def test_a_pause_resumed_at_once_does_not_disturb_the_work(
+    journal: SqliteJournal, monkeypatch: pytest.MonkeyPatch, watch: float, answers_in: float
+) -> None:
+    """Nor is the answer lost whose commit finds that the journal moved on."""
+    monkeypatch.setattr("msa.runtime.interpreter.WATCH_SECONDS", watch)
+    executor = Interrupted(journal, _pause_and_resume, answers_in)
+    final = run(Interpreter(journal, executor, clock=LogicalClock()))
+    assert final.phase is Phase.COMPLETED
+    assert executor.log == ["started"]
+    assert journal.verify(RUN).ok
+
+
+@pytest.mark.usefixtures("attentive")
+def test_a_driver_steps_aside_when_another_one_is_at_work(journal: SqliteJournal) -> None:
+    """Two would each pay for every step from here on."""
+
+    def answer_it(theirs: SqliteJournal) -> None:
+        state = theirs.load(RUN)
+        (effect,) = state.pending
+        event = SimulatedEnvironment(HAPPY).answer(effect, LogicalClock().stamp(state))
+        theirs.append(event, transition(state, event).state, snapshot=False)
+
+    executor = Interrupted(journal, answer_it, NEVER)
+    settled: list[RunState] = []
+    interpreter = Interpreter(journal, executor, clock=LogicalClock(), on_park=settled.append)
+    final = run(interpreter)
+    assert executor.log == ["started", "stopped"]
+    assert [e.command.kind for e in final.pending] == ["integrate_build"]
+    assert final == journal.load(RUN)
+    assert settled == []  # the other driver reports
+
+
+def test_a_pause_noticed_only_at_the_deadline_still_stops_the_clock(
     journal: SqliteJournal,
 ) -> None:
-    state = _live(journal)
-    interpreter = Interpreter(journal, SimulatedEnvironment(HAPPY), clock=LogicalClock())
-    cancel = CancelRequested(at=state.updated_at, reason="x")
-    after = interpreter._commit(state, None, cancel, {})
-    assert after.phase is Phase.CANCELLED
-    assert journal.load(RUN) == after
+    executor = Interrupted(journal, lambda theirs: _pause(theirs, SystemClock()), NEVER)
+    interpreter = Interpreter(journal, executor, clock=SystemClock())
+    final = run(interpreter, wall_clock=timedelta(milliseconds=300))  # within the first second
+    assert final.phase is Phase.PAUSED
+
+
+def test_a_conflict_that_nothing_explains_is_raised_not_retried_for_ever(
+    journal: SqliteJournal, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*_: Any, **__: Any) -> None:
+        raise JournalConflict("expected head 1, found 0")
+
+    monkeypatch.setattr(journal, "append", refuse)
+    with pytest.raises(JournalConflict, match="found 0"):
+        run(Interpreter(journal, SimulatedEnvironment(HAPPY), clock=LogicalClock()))
+
+
+def test_steps_that_stall_pause_the_run_once_and_carry_on_when_it_is_resumed(
+    journal: SqliteJournal,
+) -> None:
+    class Offline:
+        """The model API is down when the Coder and the Tester first ask."""
+
+        def __init__(self) -> None:
+            self.asked: list[Effect] = []
+            self._happy = SimulatedEnvironment(HAPPY)
+
+        async def execute(self, effect: Effect, *, now: datetime) -> AnyEvent:
+            if isinstance(effect.command, AwaitResume):
+                raise Parked("ask a person")
+            if effect.command.kind in {"implement_plan", "author_acceptance_tests"}:
+                self.asked.append(effect)
+                if len(self.asked) <= 2:
+                    raise Stalled("the model API could not be used: connection")
+            return await self._happy.execute(effect, now=now)
+
+    executor = Offline()
+    interpreter = Interpreter(journal, executor, clock=LogicalClock())
+    paused = run(interpreter)
+    assert (paused.phase, paused.outcome) == (Phase.PAUSED, None)
+    assert [e.command for e in paused.pending] == [
+        AwaitResume(reason="the model API could not be used: connection")
+    ]
+    control.resume(journal, RUN, LogicalClock(), by="grace")
+    assert asyncio.run(interpreter.resume(RUN)).phase is Phase.COMPLETED
+    assert [type(e).__name__ for e in journal.events(RUN)].count("PauseRequested") == 1
+    # Their ids and their budgets, so what they paid for can be replayed.
+    assert executor.asked[:2] == executor.asked[2:]
 
 
 # ---------- parking: an effect a person answers

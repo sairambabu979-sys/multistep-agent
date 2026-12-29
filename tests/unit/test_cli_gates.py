@@ -89,7 +89,10 @@ def test_pause_then_resume_continues_where_the_run_stopped(db: str) -> None:
     journaled(db, d)
     paused = msa("pause", RUN, "--by", "grace", "--reason", "deploy freeze", "--db", db)
     assert paused.exit_code == 0, paused.output
-    assert paused.output.strip() == f"{RUN}: PAUSED (live, seq 5)"
+    assert paused.output.splitlines() == [
+        f"{RUN}: PAUSED (live, seq 5): deploy freeze",
+        f"continue it with `msa resume {RUN}`",
+    ]
     state = load(db)
     assert (state.phase, state.resume_phase) == (Phase.PAUSED, Phase.PLANNING)
 
