@@ -3,6 +3,26 @@
 All notable changes, generated from [Conventional Commits](https://www.conventionalcommits.org/)
 by [git-cliff](https://git-cliff.org). Regenerate with `make changelog`; do not edit by hand.
 
+## [0.2.3] - 2026-12-29
+
+### Bug fixes
+
+- **ci:** the nightly mutation run has the LICENSE its tests read ([`f14ba0e`](https://github.com/sairambabu979-sys/multistep-agent/commit/f14ba0e1439dd5c42a66562335b07b8587d4b0e4))
+
+### Documentation
+
+- install from PyPI, and say how to upgrade ([`c74691d`](https://github.com/sairambabu979-sys/multistep-agent/commit/c74691dfb34ee8772e69c7297a12da4e7e1c7efb))
+- give the README full links, so they work on PyPI ([`0160b05`](https://github.com/sairambabu979-sys/multistep-agent/commit/0160b05bad3bf81ad96a60c822f8a7ca0b533d7d))
+- record live-5, live-12 and live-13 ([`eed0bdb`](https://github.com/sairambabu979-sys/multistep-agent/commit/eed0bdb978dfb1c9394c1f6b429cd9799e305bd0))
+
+### Tests
+
+- **sandbox:** count open files through /dev/fd, which macOS has too ([`560de5e`](https://github.com/sairambabu979-sys/multistep-agent/commit/560de5e3b6ccb3166c356114d890d6f90d045094))
+
+### Build and tooling
+
+- **web:** vite 8.4.6, and check the build tools for known holes ([`1adfcd2`](https://github.com/sairambabu979-sys/multistep-agent/commit/1adfcd2e9222afa24de456a68b9dceb1159e3cc1))
+
 ## [0.2.2] - 2026-12-29
 
 ### Bug fixes
