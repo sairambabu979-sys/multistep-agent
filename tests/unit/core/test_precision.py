@@ -534,7 +534,7 @@ def test_edges_describe_rule_transitions_and_escapes_accurately() -> None:
     assert d.steps[-1].edge == Edge(P.IMPLEMENTING, "AgentFailed", P.FAILED, escape=True)
 
     paused = Driver()
-    paused.send(PauseRequested(at=paused.tick(), by=PERSON))
+    paused.send(PauseRequested(at=paused.tick(), by=PERSON, keeps_effects=True))
     assert paused.steps[-1].edge == Edge(P.CREATED, "PauseRequested", P.PAUSED, escape=True)
 
     cancelled = Driver()

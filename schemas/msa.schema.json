@@ -124,7 +124,7 @@
           "type": "string"
         },
         "max_retries": {
-          "default": 2,
+          "default": 6,
           "minimum": 0,
           "title": "Max Retries",
           "type": "integer"

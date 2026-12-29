@@ -22,6 +22,7 @@ from msa.config import (
     parse_efforts,
 )
 from msa.core import RunState, Step
+from msa.core.effects import AwaitResume
 from msa.core.events import AnyEvent
 from msa.core.ids import RunId
 from msa.core.values import Limits
@@ -92,7 +93,14 @@ def _usd(micros: int) -> str:
 
 def _outcome_line(state: RunState) -> str:
     if state.outcome is None:
-        return f"{state.run_id}: {state.phase.name} (live, seq {state.seq})"
+        line = f"{state.run_id}: {state.phase.name} (live, seq {state.seq})"
+        paused = next(
+            (e.command for e in state.pending if isinstance(e.command, AwaitResume)), None
+        )
+        if paused is None:
+            return line
+        why = f": {paused.reason}" if paused.reason else ""
+        return f"{line}{why}\ncontinue it with `msa resume {state.run_id}`"
     detail = f" ({state.outcome.detail})" if state.outcome.detail else ""
     return f"{state.run_id}: {state.phase.name}: {state.outcome.reason}{detail}"
 

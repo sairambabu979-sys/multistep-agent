@@ -25,6 +25,8 @@ import httpx2
 from msa.config import MsaConfig
 from msa.llm.client import ErrorKind, LlmError, Request, Response, count_tokens_request
 
+CONNECT_SECONDS = 5.0  # the SDK's own default, which a single timeout would override
+
 # Most specific first: APITimeoutError subclasses APIConnectionError, and OverloadedError
 # subclasses InternalServerError, so a less specific class would hide them.
 _KINDS: tuple[tuple[type[Exception], ErrorKind], ...] = (
@@ -112,7 +114,7 @@ class AnthropicMessages:
             api_key=api_key,
             base_url=base_url,
             max_retries=max_retries,
-            timeout=timeout_seconds,
+            timeout=httpx2.Timeout(timeout_seconds, connect=CONNECT_SECONDS),
             http_client=http_client,
         )
 

@@ -7,7 +7,8 @@ Temporal will after a worker dies:
 - ``create`` and ``commit`` recognize their own earlier attempt in the journal, so a retry
   after a lost reply is not mistaken for another writer;
 - ``execute`` runs an effect only while the journal still has it pending, so an effect
-  whose completion was journaled is never executed again, the interpreter's guarantee;
+  whose completion was journaled is never executed again, the interpreter's guarantee. An
+  effect paused and resumed keeps its id, so its earlier attempt is stopped first;
 - ``settle`` writes reports, which are rewritten whole.
 
 Executors come from a factory of the shape the service uses (run, environment, journal ->
@@ -22,10 +23,12 @@ from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
 from datetime import datetime
 from typing import Any
+from weakref import WeakValueDictionary
 
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
+from msa.core.events import AnyEvent
 from msa.core.ids import EffectId, RunId
 from msa.runtime.codec import CURRENT_EVENT_VERSION, decode_event, decode_state, encode_state
 from msa.runtime.interpreter import Interpreter, execute_effect
@@ -38,16 +41,25 @@ type Factory = Callable[
 ]
 
 
+# Work in flight learns of a pause or a cancel from the reply to its heartbeat, so this is
+# how long it may go on being paid for after one.
+HEARTBEAT_SECONDS = 5.0
+
+
 def _heartbeat_every() -> float:
-    """A third of the heartbeat timeout the workflow set, so two may be lost."""
+    """At most a third of the heartbeat timeout the workflow set, so two may be lost."""
     timeout = activity.info().heartbeat_timeout
-    return timeout.total_seconds() / 3 if timeout else 10.0
+    return min(timeout.total_seconds() / 3, HEARTBEAT_SECONDS) if timeout else HEARTBEAT_SECONDS
 
 
 class Activities:
     def __init__(self, journal: Callable[[], SqlJournal], factory: Factory) -> None:
         self.journal = journal  # opens a connection to the run journal
         self.factory = factory
+        # The latest attempt at each effect here, while anything still refers to it.
+        self._attempts: WeakValueDictionary[EffectId, asyncio.Future[AnyEvent | None]] = (
+            WeakValueDictionary()
+        )
 
     def all(self) -> list[Callable[..., Any]]:
         return [self.create, self.load, self.execute, self.commit, self.settle]
@@ -71,20 +83,27 @@ class Activities:
 
     @activity.defn(name="execute")
     async def execute(self, args: ExecuteInput) -> str:
-        run_id = RunId(args.run_id)
+        run_id, effect_id = RunId(args.run_id), EffectId(args.effect_id)
+        # shortcut: only an attempt in this worker is stopped here; one in another worker goes
+        # on until its next heartbeat. Lock each effect if runs span workers that share a disk.
+        if (earlier := self._attempts.get(effect_id)) is not None:
+            earlier.cancel()
+            await asyncio.wait({earlier})
         with self.journal() as journal:
-            effect = journal.load(run_id).pending_effect(EffectId(args.effect_id))
+            effect = journal.load(run_id).pending_effect(effect_id)
             if effect is None:
                 return json.dumps({"stale": True})
             environment = journal.environment(run_id)
             async with self.factory(run_id, environment, journal) as interpreter:
                 now = datetime.fromisoformat(args.now)
                 work = asyncio.ensure_future(execute_effect(interpreter.executor, effect, now=now))
+                self._attempts[effect_id] = work
                 try:
                     while not (await asyncio.wait({work}, timeout=_heartbeat_every()))[0]:
                         activity.heartbeat()  # alive; and how cancellation reaches us
                 except asyncio.CancelledError:
                     work.cancel()
+                    await asyncio.wait({work})  # it still uses what the factory opened
                     raise
                 event = work.result()
         if event is None:

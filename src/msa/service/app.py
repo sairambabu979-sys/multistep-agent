@@ -19,7 +19,7 @@ import json
 import logging
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import asynccontextmanager, contextmanager, suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated, Any, Literal, cast
@@ -49,6 +49,7 @@ from msa.runtime.clock import Clock, LogicalClock, SystemClock
 from msa.runtime.intake import secrets_in_task
 from msa.runtime.interpreter import Interpreter, Observer
 from msa.runtime.journal import (
+    AlreadyDriven,
     JournalConflict,
     JournalError,
     SqlJournal,
@@ -239,6 +240,7 @@ def act(
 
 
 def summary(svc: Service, run_id: RunId, opened: SqlJournal) -> dict[str, Any]:
+    at_work = svc.runner.driving(run_id)  # first: if not, the state is where the driver left it
     state = opened.load(run_id)
     asking = state.waiting_since is not None
     return {
@@ -248,7 +250,7 @@ def summary(svc: Service, run_id: RunId, opened: SqlJournal) -> dict[str, Any]:
         "seq": state.seq,
         "pending": [e.command.kind for e in state.pending],
         "waiting_on_person": asking,
-        "driving": svc.driving(run_id, state),
+        "driving": at_work or svc.driving(run_id, state),
         "driver_error": svc.runner.errors.get(run_id),
         "question": svc.files(run_id).read("question.md") if asking else None,
         "state": state.model_dump(mode="json"),
@@ -562,9 +564,10 @@ async def change(
     elif bridge is not None and drive and result["run"]["phase"] not in TERMINAL:
         with svc.journal() as opened:
             environment = opened.environment(rid)
-        await bridge.adopt(rid, environment)  # nothing drove it: a workflow does now
         result["run"]["driving"] = True
-        result["driver"] = "temporal"
+        with suppress(AlreadyDriven):  # by a process that carries on with it, answer and all
+            await bridge.adopt(rid, environment)  # nothing drove it: a workflow does now
+            result["driver"] = "temporal"
     return result
 
 

@@ -30,13 +30,14 @@ from msa.core.events import (
     DeadlineExceeded,
     ImplementationCompleted,
     NegotiationRoundCompleted,
+    PauseRequested,
     StaticAnalysisPassed,
 )
 from msa.core.ids import EffectId
 from msa.core.invariants import violations
 from msa.core.values import Limits
 from tests.support.environment import answers, limits_strategy, next_time
-from tests.support.factory import BUILD, run_started
+from tests.support.factory import BUILD, PERSON, run_started
 
 
 def _live(machine: OrchestratorMachine) -> bool:
@@ -128,7 +129,7 @@ class OrchestratorMachine(RuleBasedStateMachine):
     @precondition(_live)
     @rule(data=st.data())
     def interrupt(self, data: st.DataObject) -> None:
-        """Rarely: an operator cancels or the wall clock runs out."""
+        """Rarely: an operator pauses or cancels, or the wall clock runs out."""
         if data.draw(st.integers(min_value=0, max_value=9)) != 0:
             return
         state = self._current()
@@ -136,6 +137,7 @@ class OrchestratorMachine(RuleBasedStateMachine):
         interruptions: list[AnyEvent] = [
             CancelRequested(at=at, reason="operator"),
             DeadlineExceeded(at=at),
+            PauseRequested(at=at, by=PERSON, keeps_effects=data.draw(st.booleans())),
         ]
         self._deliver(data.draw(st.sampled_from(interruptions)))
 

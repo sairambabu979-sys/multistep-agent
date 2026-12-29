@@ -7,6 +7,9 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from contextlib import AbstractAsyncContextManager, nullcontext
+from datetime import timedelta
+from pathlib import Path
 from typing import Any
 
 from temporalio.client import Client, WorkflowExecutionStatus, WorkflowHandle
@@ -18,9 +21,10 @@ from msa.core import RunState
 from msa.core.events import AnyEvent
 from msa.core.ids import Digest, RunId
 from msa.core.values import Limits
+from msa.runtime.artifacts import RunFiles
 from msa.runtime.codec import decode_state
 from msa.runtime.journal import SqlJournal
-from msa.runtime.temporal.activities import Activities, Factory
+from msa.runtime.temporal.activities import HEARTBEAT_SECONDS, Activities, Factory
 from msa.runtime.temporal.workflow import TASK_QUEUE, RunSpec, RunWorkflow, Start, encode
 
 # The core and its models are imported once, outside the sandbox: they are pure (a test
@@ -63,6 +67,7 @@ def worker(
         workflows=[RunWorkflow],
         activities=Activities(journal, factory).all(),
         workflow_runner=SandboxedWorkflowRunner(restrictions=restrictions),
+        max_heartbeat_throttle_interval=timedelta(seconds=HEARTBEAT_SECONDS),
     )
 
 
@@ -95,16 +100,22 @@ async def adopt_run(
     client: Client,
     run_id: RunId,
     *,
+    environment: dict[str, Any],
     clock: str = "system",
     snapshot_every: int = 50,
     task_queue: str = TASK_QUEUE,
 ) -> WorkflowHandle[Any, str]:
     """Drive a run that is already in the journal (started by ``msa run``, or a workflow
-    that was terminated) from where its journal stands."""
+    that was terminated) from where its journal stands. Raises ``AlreadyDriven`` while a
+    process on this machine drives it."""
     spec = RunSpec(run_id=run_id, clock=clock, snapshot_every=snapshot_every)
-    return await client.start_workflow(
-        RunWorkflow.run, spec, id=workflow_id(run_id), task_queue=task_queue
-    )
+    undriven: AbstractAsyncContextManager[None] = nullcontext()
+    if environment.get("kind") == "live":  # a simulated run has no files, so no lock either
+        undriven = RunFiles.for_run(Path(str(environment["state_dir"])), run_id).driving()
+    async with undriven:
+        return await client.start_workflow(
+            RunWorkflow.run, spec, id=workflow_id(run_id), task_queue=task_queue
+        )
 
 
 async def send(client: Client, run_id: str, event: AnyEvent) -> None:

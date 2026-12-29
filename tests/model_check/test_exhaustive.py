@@ -55,8 +55,9 @@ def test_negotiation_never_repeats_a_round_without_progress(
 def test_pausing_and_resuming_returns_to_the_state_that_was_paused(
     gate: PlanGate, escalation: Escalation
 ) -> None:
-    """Checked in every reachable state that accepts a pause: the same phase, the same work
-    in flight, the same evidence and findings, the same loop counters."""
+    """Checked in every reachable state that accepts a pause: the same phase, the same
+    effects and reservations in flight, the same evidence and findings, the same loop
+    counters."""
     exploration = explore_config(gate, escalation)
     assert exploration.pause_mismatches == []
     assert sum(s.phase is Phase.PAUSED for s in exploration.states.values()) > 1_000

@@ -301,6 +301,14 @@ def test_an_error_without_a_status_is_other() -> None:
     assert (mapped.kind, mapped.status, mapped.retryable) == ("other", None, False)
 
 
+def test_a_dead_connection_is_given_up_on_in_seconds_not_minutes() -> None:
+    """One number for every timeout would make each of the retries wait it to connect."""
+    messages = AnthropicMessages(
+        base_url=BASE_URL, max_retries=6, timeout_seconds=600, api_key="test-key"
+    )
+    assert messages._client.timeout == httpx2.Timeout(600, connect=5.0)
+
+
 # ---------- credentials and bugs
 
 

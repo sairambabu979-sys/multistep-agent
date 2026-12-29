@@ -80,7 +80,7 @@ def transition(state: RunState, event: EventBase, *, table: TransitionTable = TA
     if (escape := _global_guard(current, event)) is not None:
         return _commit(source, event, escape, escape=True)
     if isinstance(event, PauseRequested):
-        return _commit(source, event, _pause(current), escape=True)
+        return _commit(source, event, _pause(current, event), escape=True)
 
     rule = table.get(source, type(event))
     if rule is None:
@@ -201,24 +201,28 @@ def _deadline_at(state: RunState, now: datetime) -> datetime:
     return state.deadline + (now - state.waiting_since)
 
 
-def _pause(state: RunState) -> Decision:
+def _pause(state: RunState, event: PauseRequested) -> Decision:
     """Cancel what is in flight and wait for an operator. The run resumes in the same
-    phase, with the same work issued again (effects are idempotent by design)."""
+    phase, with the same effects: their ids and reservations are kept, because the turns
+    they already paid for are replayed only for the same id and the same budget."""
     if state.phase is Phase.PAUSED or any(e.command.human for e in state.pending):
         raise TransitionRejected(
             Rejection.NOT_PAUSABLE, f"{state.phase} is already waiting on a person"
         )
     cancel = CancelEffects(effect_ids=tuple(e.id for e in state.pending))
-    paused = state.model_copy(
-        update={
-            "phase": Phase.PAUSED,
-            "resume_phase": state.phase,
-            "resume_commands": tuple(e.command for e in state.pending),
-            "pending": (),
-            "ledger": state.ledger.release_all(),
-        }
-    )
-    return Decision(paused, (cancel, AwaitResume()))
+    update: dict[str, object] = {
+        "phase": Phase.PAUSED,
+        "resume_phase": state.phase,
+        "pending": (),
+    }
+    if event.keeps_effects:
+        update["suspended"] = state.pending
+        wait = AwaitResume(reason=event.reason)
+    else:  # journaled before ADR-025: replayed as it was decided then
+        update["resume_commands"] = tuple(e.command for e in state.pending)
+        update["ledger"] = state.ledger.release_all()
+        wait = AwaitResume()
+    return Decision(state.model_copy(update=update), (cancel, wait))
 
 
 def _terminal(state: RunState, reason: OutcomeReason, detail: str) -> Decision:
@@ -259,6 +263,7 @@ def _seal(state: RunState) -> tuple[RunState, tuple[AnyCommand, ...]]:
             # A run that ends while paused or blocked will never resume.
             "resume_phase": None,
             "resume_commands": (),
+            "suspended": (),
         }
     )
     return sealed, tuple(commands)

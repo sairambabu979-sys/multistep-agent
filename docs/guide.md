@@ -43,7 +43,7 @@ Twenty states, every transition validated by code (`src/msa/core/transitions.py`
 | FINAL_VERIFICATION | the patch again: non-empty, in scope, no secret, every gate's record; the PR | yes |
 | HUMAN_APPROVAL | a person approves, sends it back, or stops it; then a local branch | yes |
 | COMPLETED, FAILED, CANCELLED | the outcome, published once | |
-| PAUSED, BLOCKED | an operator paused; or a person must fix the environment or rule | |
+| PAUSED, BLOCKED | an operator paused, or the model API cannot be used; or a person must fix the environment or rule | |
 
 The four gates are not negotiable: a security finding goes straight to rework. No agent can
 approve, rule, unblock or resume anything: the core refuses any `agent:` principal. Time
@@ -114,6 +114,14 @@ uv run msa pause <run>
 ```bash
 uv run msa resume <run>
 ```
+
+Pausing or cancelling stops the work within a second or so, wherever it is going on (on
+Temporal, within several). The interrupted step carries on when it is resumed, and the model
+turns it already paid for are not bought again. If the model API cannot be used (no network,
+an empty credit balance, a limit you set), msa retries for about 20 seconds, then pauses the
+run itself and says why. Fix that, and resume. One process drives a run at a time: a second
+`msa resume` is refused while the first is at work
+([ADR-025](adr/025-interrupted-runs.md)).
 
 Every answer is recorded with who gave it: `--by`, else `$MSA_BY`, else your login. The
 `live run` workflow approves as `github:<login>`; set `MSA_BY=github:<your login>` to approve
@@ -223,6 +231,8 @@ Messages API ([ADR-008](adr/008-llm-gateway.md)):
 - each turn's `max_tokens` is planned so its worst case fits the remaining reservation, and
   refusal fallbacks are billed per attempt at each model's price;
 - failures after the stream started, which the SDK cannot retry, are retried by the gateway;
+- an API that still cannot be used pauses the run instead of failing it
+  ([ADR-025](adr/025-interrupted-runs.md));
 - paid turns are stored before use, so an invocation re-run after a crash replays them;
 - the prompt cache lives an hour (`[api].cache_ttl`, `"1h"` or `"5m"`), so a long command,
   a gate or a person between two turns does not mean writing the prefix again. A 1-hour
@@ -376,7 +386,7 @@ uv run msa policy show
 | Crash recovery | Forked runs `SIGKILL` themselves up to three times at random boundaries. Each resumes to *exactly* the uninterrupted final state, and no journaled effect executes again. |
 | Hypothesis stateful | Random interleavings, including overspend, deadlines, cancellation, redelivered and forged events. The journal replays exactly and survives a JSON round trip. |
 | Property tests | Every run terminates and publishes exactly one outcome. Every journal prefix replays. Interpreted runs execute each effect exactly once. |
-| Mutation testing | All 1,480 mutants of the core are caught: 1,477 killed, 3 timed out by hanging (zero-survivor gate, nightly) |
+| Mutation testing | All 1,504 mutants of the core are caught: 1,501 killed, 3 timed out by hanging (zero-survivor gate, nightly) |
 | Static analysis | Reachability and liveness over the declared transition graph (`msa fsm check`) |
 | LLM request contract | Generated multi-turn scripts (parallel and sequential tools, pauses, mid-output fallbacks): every request is well-formed, the cached prefix never changes, `messages` only grows, nothing from a declined attempt is echoed |
 | SDK adapter | A mock transport serving SSE streams pins paths, headers, error classes and mid-stream failures at the locked SDK version |
@@ -386,8 +396,9 @@ uv run msa policy show
 | Conflict soundness | Scope overlap never misses a path both scopes apply to. The test fails when the overlap rule is weakened. |
 | End-to-end runs | I-01–I-10 and I-14–I-17 on a fixture repository: real admission, validation, worktrees, tool layer, ruff and pytest in the sandbox, every gate, repro tests, parking and `msa rule`, release approval and publishing to a branch, with only the model scripted. I-01's event sequence must match a golden file. |
 | Definition-of-done run | One multi-file task through every stage ([docs/demo](demo/README.md)). The scripted Coder makes four deliberate mistakes, and each is caught by its own stage: a hard repository preference, a triaged acceptance test, `eval()` in security review, and a Reviewer finding accepted in negotiation. A real `SIGKILL` lands mid-revision; the resumed run re-executes nothing already journaled, replays the revision's paid turns, and ends on an approved branch whose PR lists every gate's evidence and what was caught. CI runs it again with the container sandbox: every ruff and pytest command in a fresh container with no network, and the same verdict at every gate. |
+| Interrupted runs | Whole runs paused in the middle of a step, by an operator, a dropped network and an empty credit balance. Each completes when resumed, with every model turn bought once and every token counted. A second process that tries to drive a run at work is refused. |
 | PostgreSQL journal | The journal contract tests, the crash-recovery suite and the API tests run on PostgreSQL too (CI's `backends` and `check` jobs, against `postgres:17`), plus a race between two connections in which exactly one append must win |
-| Temporal driver | Tested against Temporal's test server (CI's `backends` job). A Temporal-driven run must end in exactly the interpreter's state (three seeds, both journals), and its history must replay deterministically. It must park on signals and honor a cancel. A worker SIGKILLed mid-effect must hand the run to another without re-running anything journaled. The API and the CLI start, answer and complete runs on it. |
+| Temporal driver | Tested against Temporal's test server (CI's `backends` job). A Temporal-driven run must end in exactly the interpreter's state (three seeds, both journals), and its history must replay deterministically. It must park on signals, honor a cancel, pause when the model API cannot be used, and never run a step twice at once when a pause is resumed straight away. A worker SIGKILLed mid-effect must hand the run to another without re-running anything journaled. The API and the CLI start, answer and complete runs on it. |
 | Stages without a model | Each on a real worktree: a suite the change broke goes to the Coder, one broken before the run blocks; an isolated suite cannot reach the network; secrets block without being repeated; publishing is idempotent and never moves someone else's branch. Hand mutants of each rule were shown to fail these tests. |
 | Negotiation rules | Silence never closes a finding, only the other side's assent closes a contested one, and admission never widens a finding's scope (Hypothesis) |
 | The workbench | Unit tests of progress, the diff and stream parsers, and the approval panel's role gating (Vitest). End to end, the real workbench drives a real `msa serve` (Playwright) to approve a release, rule on a dispute and follow the run to the end, from the keyboard, with axe finding no serious or critical WCAG 2.1 AA violation on any page in either theme. |

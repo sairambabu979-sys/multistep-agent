@@ -202,10 +202,11 @@ class HumanGate:
                     f'\n\n`msa unblock {run} --note "what you fixed"`\n\n'
                     f'Stop the run instead: `msa unblock {run} --abort "why"`\n'
                 )
-            case AwaitResume():
+            case AwaitResume(reason=reason):
                 question = (
-                    f"# Run {run} is paused\n\nContinue it where it stopped: "
-                    f"`msa resume {run}`\n\nStop it: `msa cancel {run}`\n"
+                    f"# Run {run} is paused\n\n{reason or 'No reason was given.'}\n\n"
+                    f"Continue it where it stopped: `msa resume {run}`\n\n"
+                    f"Stop it: `msa cancel {run}`\n"
                 )
             case other:
                 raise TypeError(f"no person answers {other.kind}")
@@ -436,6 +437,7 @@ def interpreter(
         on_outcome=finished,
         on_park=finished,
         snapshot_every=config.journal.snapshot_every,
+        exclusive=run.files.driving,
     )
 
 

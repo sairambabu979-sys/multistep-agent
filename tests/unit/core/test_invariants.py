@@ -61,13 +61,23 @@ def approving() -> RunState:
     return d.state
 
 
-@pytest.fixture
-def paused() -> RunState:
+def _paused(*, keeps_effects: bool) -> RunState:
     d = Driver()
     d.to_review()
-    d.send(PauseRequested(at=d.tick(), by=PERSON))
+    d.send(PauseRequested(at=d.tick(), by=PERSON, keeps_effects=keeps_effects))
     assert d.phase is Phase.PAUSED
     return d.state
+
+
+@pytest.fixture
+def paused() -> RunState:
+    return _paused(keeps_effects=True)
+
+
+@pytest.fixture
+def paused_before() -> RunState:
+    """Paused before ADR-025: it holds the commands to issue again, not the effects."""
+    return _paused(keeps_effects=False)
 
 
 def corrupt(state: RunState, **updates: Any) -> tuple[str, ...]:
@@ -75,9 +85,13 @@ def corrupt(state: RunState, **updates: Any) -> tuple[str, ...]:
 
 
 def test_valid_states_have_no_violations(
-    negotiating: RunState, finalizing: RunState, approving: RunState, paused: RunState
+    negotiating: RunState,
+    finalizing: RunState,
+    approving: RunState,
+    paused: RunState,
+    paused_before: RunState,
 ) -> None:
-    for state in (negotiating, finalizing, approving, paused):
+    for state in (negotiating, finalizing, approving, paused, paused_before):
         assert violations(state) == ()
 
 
@@ -292,12 +306,33 @@ def test_build_progress_must_match_pending_work() -> None:
 # ---------- interruptions: PAUSED and BLOCKED
 
 
-def test_a_paused_run_knows_what_it_resumes(paused: RunState) -> None:
+def test_a_paused_run_knows_what_it_resumes(paused: RunState, paused_before: RunState) -> None:
     pending = sorted(e.command.kind for e in paused.pending)
     assert f"paused with resume_phase None (pending: {pending})" in corrupt(
         paused, resume_phase=None
     )
-    assert "paused has nothing to resume" in corrupt(paused, resume_commands=())
+    released = paused.ledger.release_all()
+    assert corrupt(paused, suspended=(), ledger=released) == ("paused has nothing to resume",)
+    assert corrupt(paused_before, resume_commands=()) == ("paused has nothing to resume",)
+
+
+def test_suspended_effects_belong_to_a_paused_run_and_stay_funded(
+    paused: RunState, negotiating: RunState
+) -> None:
+    (effect,) = paused.suspended
+    assert corrupt(paused, ledger=paused.ledger.release_all()) == (
+        f"reservations [] do not match spending effects ['{effect.id}']",
+        f"effect {effect.id} cap {effect.budget_usd_micros} != reservation None",
+    )
+    assert corrupt(paused, suspended=(effect, effect)) == (f"duplicate effect ids ['{effect.id}']",)
+    (pending,) = negotiating.pending
+    assert corrupt(negotiating, pending=(), suspended=(pending,)) == (
+        "non-terminal run in negotiation has nothing pending: it can never progress",
+        "negotiation holds suspended effects: only a paused run does",
+    )
+    over = Outcome(reason=OutcomeReason.CANCELLED)
+    ended = corrupt(paused, phase=over.phase, outcome=over, pending=(), waiting_since=None)
+    assert "terminal run still has pending effects or reservations" in ended
 
 
 def test_only_an_interrupted_run_carries_resume_state(negotiating: RunState) -> None:
