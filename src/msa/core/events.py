@@ -82,12 +82,17 @@ class DeadlineExceeded(EventBase):
 
 
 class PauseRequested(EventBase):
-    """An operator pauses the run: in-flight work is cancelled, and it resumes where it
-    was. Not while a person is already being asked something."""
+    """An operator pauses the run, or its driver does when the model API cannot be used
+    (ADR-025): in-flight work is cancelled, and it resumes where it was. Not while a person
+    is already being asked something."""
 
     kind: Literal["pause_requested"] = "pause_requested"
     by: Person
     reason: str = ""
+    # The interrupted effects keep their ids and budgets, so on resume the turns they paid
+    # for are replayed and counted, not bought again (ADR-025). False in a journal from
+    # before that: its effects were issued again under new ids, and its replay must agree.
+    keeps_effects: bool = False
 
 
 # ---------- admission, validation, context

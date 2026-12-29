@@ -51,6 +51,7 @@ def abstract_key(state: RunState) -> Key:
         state.outcome,
         state.resume_phase,
         tuple(sorted(state.resume_commands, key=repr)),
+        tuple(sorted((e.command for e in state.suspended), key=repr)),
         state.release,
         state.approved_by,
     )
@@ -101,7 +102,9 @@ def explore(limits: Limits, *, rich: bool = False, pause: bool = True) -> Explor
             event for effect in state.pending for event in outcomes(effect, at, rich=rich)
         ]
         if pause and state.outcome is None:
-            events.append(PauseRequested(at=at, by=PERSON, reason="maintenance"))
+            events.append(
+                PauseRequested(at=at, by=PERSON, reason="maintenance", keeps_effects=True)
+            )
         for event in events:
             try:
                 step = transition(state, event)  # raises on any invariant violation
@@ -113,7 +116,7 @@ def explore(limits: Limits, *, rich: bool = False, pause: bool = True) -> Explor
                 result.pause_refusals += 1
                 continue
             if isinstance(event, PauseRequested):
-                _check_pause_round_trip(result, key, step.state)
+                _check_pause_round_trip(result, state, event, step.state)
             result.transitions += 1
             result.edges.add(step.edge)
             _check_negotiation_progress(result, state, event, step.state, step.effects)
@@ -125,14 +128,29 @@ def explore(limits: Limits, *, rich: bool = False, pause: bool = True) -> Explor
     return result
 
 
-def _check_pause_round_trip(result: Exploration, key: Key, paused: RunState) -> None:
+def _check_pause_round_trip(
+    result: Exploration, before: RunState, pause: PauseRequested, paused: RunState
+) -> None:
     """Pausing and resuming at once lands in the state that was paused: the same phase, the
-    same work in flight, the same evidence and findings."""
+    same evidence and findings, and the very same effects and reservations in flight. A
+    pause journaled before effects were kept (ADR-025) issues the same work again."""
+    key = abstract_key(before)
+    resumed = _resume(paused)
+    if (abstract_key(resumed), resumed.pending, resumed.ledger) != (
+        key,
+        before.pending,
+        before.ledger,
+    ):
+        result.pause_mismatches.append(f"{paused.resume_phase}: {key} -> {abstract_key(resumed)}")
+    old = transition(before, pause.model_copy(update={"keeps_effects": False})).state
+    if abstract_key(_resume(old)) != key:
+        result.pause_mismatches.append(f"{paused.resume_phase}, before ADR-025: {key}")
+
+
+def _resume(paused: RunState) -> RunState:
     (await_resume,) = paused.pending
     at = paused.updated_at + timedelta(seconds=1)
-    resumed = transition(paused, Resumed(at=at, effect_id=await_resume.id, by=PERSON)).state
-    if abstract_key(resumed) != key:
-        result.pause_mismatches.append(f"{paused.resume_phase}: {key} -> {abstract_key(resumed)}")
+    return transition(paused, Resumed(at=at, effect_id=await_resume.id, by=PERSON)).state
 
 
 def _check_negotiation_progress(

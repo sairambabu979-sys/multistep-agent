@@ -440,13 +440,22 @@ def _resumed(state: RunState, _: Resumed) -> Decision:
 
 
 def _resume(state: RunState) -> Decision:
-    """Back to the phase that was interrupted, with its work issued again (as new effects:
-    whatever was in flight was cancelled, and effects are idempotent by design)."""
+    """Back to the phase that was interrupted: with the effects a pause suspended, or with
+    a blocked stage's work issued again as new ones (whatever was in flight was cancelled,
+    and effects are idempotent by design)."""
     phase, commands = state.resume_phase, state.resume_commands
     if phase is None:  # pragma: no cover - set whenever AwaitUnblock or AwaitResume is issued
         detail = "nothing to resume"  # pragma: no mutate (unreachable, see above)
         raise TransitionRejected(Rejection.NOT_ACCEPTED_IN_PHASE, detail)  # pragma: no mutate
-    return _go(state, phase, *commands, resume_phase=None, resume_commands=())
+    return _go(
+        state,
+        phase,
+        *commands,
+        pending=state.suspended,
+        suspended=(),
+        resume_phase=None,
+        resume_commands=(),
+    )
 
 
 # ---------- REWORK / FINAL_VERIFICATION / HUMAN_APPROVAL

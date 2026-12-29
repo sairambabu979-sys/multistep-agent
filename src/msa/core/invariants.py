@@ -47,7 +47,7 @@ def _terminal_shape(s: RunState) -> Iterator[str]:
         yield f"phase {s.phase} inconsistent with outcome {s.outcome}"
     if s.outcome is not None and s.outcome.phase is not s.phase:
         yield f"outcome {s.outcome.reason} belongs to {s.outcome.phase}, run is {s.phase}"
-    if s.is_terminal and (s.pending or s.ledger.reservations):
+    if s.is_terminal and (s.pending or s.suspended or s.ledger.reservations):
         yield "terminal run still has pending effects or reservations"
 
 
@@ -94,10 +94,12 @@ def _interruptions(s: RunState) -> Iterator[str]:
     interrupted = s.phase is P.PAUSED or "await_unblock" in pending
     if interrupted != (s.resume_phase is not None):
         yield f"{s.phase} with resume_phase {s.resume_phase} (pending: {sorted(pending)})"
-    if interrupted and not s.resume_commands:
+    if interrupted and not (s.resume_commands or s.suspended):
         yield f"{s.phase} has nothing to resume"
     if not interrupted and s.resume_commands:
         yield f"{s.phase} carries resume commands it will never issue"
+    if s.suspended and s.phase is not P.PAUSED:
+        yield f"{s.phase} holds suspended effects: only a paused run does"
     if s.phase is P.PAUSED and pending != {"await_resume"}:
         yield f"paused but waiting on {sorted(pending)}"
     if s.phase is P.BLOCKED and len(pending) != 1:
@@ -130,18 +132,20 @@ def _bounded_work(s: RunState) -> Iterator[str]:
 
 
 def _budget_safety(s: RunState) -> Iterator[str]:
-    """(5) Live runs never commit more than the budget; reservations match pending effects."""
+    """(5) Live runs never commit more than the budget; reservations match the effects that
+    are pending, or suspended by a pause."""
     ledger = s.ledger
     if not s.is_terminal and ledger.overcommitted:
         yield (
             f"committed {ledger.committed_usd_micros} > limit {ledger.limit_usd_micros} "
             "in a live run"
         )
-    spending = {e.id for e in s.pending if e.command.spends}
+    effects = s.pending + s.suspended
+    spending = {e.id for e in effects if e.command.spends}
     reserved = {r.effect_id for r in ledger.reservations}
     if spending != reserved:
         yield f"reservations {sorted(reserved)} do not match spending effects {sorted(spending)}"
-    for effect in s.pending:
+    for effect in effects:
         reservation = ledger.reservation_for(effect.id)
         cap = reservation.usd_micros if reservation else None
         if effect.budget_usd_micros != cap:
@@ -167,7 +171,7 @@ def _phase_prerequisites(s: RunState) -> Iterator[str]:
 def _identities(s: RunState) -> Iterator[str]:
     """(+) Ids are unique; findings are only open while they can still be disputed."""
     for kind, ids in (
-        ("effect", [e.id for e in s.pending]),
+        ("effect", [e.id for e in s.pending + s.suspended]),
         ("finding", [f.id for f in s.findings]),
     ):
         dupes = [i for i, n in Counter(ids).items() if n > 1]

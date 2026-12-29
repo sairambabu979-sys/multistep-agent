@@ -110,9 +110,12 @@ class RunState(Frozen):
     pending: tuple[Effect, ...] = ()
     outcome: Outcome | None = None
 
-    # PAUSED and BLOCKED (on the environment) resume a phase by issuing its work again.
+    # PAUSED puts back the effects it suspended, which keep their ids and reservations.
+    # BLOCKED (on the environment) issues its stage's work again, as did a pause journaled
+    # before ADR-025.
     resume_phase: Phase | None = None
     resume_commands: tuple[AnyCommand, ...] = ()
+    suspended: tuple[Effect, ...] = ()
     release: ValidDigest | None = None  # the verified PR bundle for the head tree
     approved_by: str | None = None  # the person who approved the release
     publication: Publication | None = None  # where the approved release went (ADR-018)

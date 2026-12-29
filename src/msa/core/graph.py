@@ -19,7 +19,11 @@ from msa.core.values import TERMINAL_PHASES, Phase
 
 GLOBAL_ESCAPES: tuple[tuple[str, Phase, str], ...] = (
     ("CancelRequested", Phase.CANCELLED, "operator cancellation"),
-    ("PauseRequested", Phase.PAUSED, "an operator pauses (not while a person is being asked)"),
+    (
+        "PauseRequested",
+        Phase.PAUSED,
+        "an operator pauses, or the model API cannot be used (not while a person is being asked)",
+    ),
     ("DeadlineExceeded", Phase.FAILED, "wall-clock limit (also any event stamped after it)"),
     ("AgentFailed", Phase.FAILED, "agent invocation failed after gateway retries"),
     ("AgentRefused", Phase.FAILED, "model and every fallback declined"),

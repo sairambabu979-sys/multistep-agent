@@ -961,42 +961,69 @@ def test_a_pushed_publication_may_name_its_remote_and_a_local_one_its_error() ->
 # ---------- pausing
 
 
-def _pause(d: Driver) -> Step:
-    return d.send(PauseRequested(at=d.tick(), by=PERSON, reason="maintenance"))
+def _pause(d: Driver, *, keeps_effects: bool = True) -> Step:
+    return d.send(
+        PauseRequested(at=d.tick(), by=PERSON, reason="maintenance", keeps_effects=keeps_effects)
+    )
 
 
-def test_pausing_cancels_work_in_flight_releases_its_budget_and_waits_for_an_operator() -> None:
+def test_pausing_cancels_work_in_flight_keeps_its_budget_and_waits_for_an_operator() -> None:
     d = Driver()
     d.intake()
     d.plan()
-    in_flight = tuple(e.id for e in d.state.pending)
+    in_flight, ledger = d.state.pending, d.state.ledger
+    assert len(in_flight) == len(ledger.reservations) == 2
     step = _pause(d)
     d.expect(P.PAUSED)
     assert step.edge.escape
     assert [e.command for e in step.effects] == [
-        CancelEffects(effect_ids=in_flight),
-        AwaitResume(),
+        CancelEffects(effect_ids=tuple(e.id for e in in_flight)),
+        AwaitResume(reason="maintenance"),
     ]
-    assert d.state.ledger.reservations == ()
-    assert d.state.resume_phase is P.IMPLEMENTING
+    assert (d.state.suspended, d.state.ledger) == (in_flight, ledger)
+    assert (d.state.resume_phase, d.state.resume_commands) == (P.IMPLEMENTING, ())
     assert d.state.waiting_since == d.state.updated_at
 
 
-def test_resuming_reissues_exactly_the_interrupted_work() -> None:
+def test_resuming_puts_back_exactly_the_interrupted_effects() -> None:
+    """The same ids and reservations: a turn already paid for is replayed only for those."""
     d = Driver()
     d.intake()
     d.plan()
     d.complete(ImplementPlan, ImplementationCompleted)
+    in_flight, ledger = d.state.pending, d.state.ledger
+    finished = d.answer(AuthorAcceptanceTests, AcceptanceTestsAuthored)
     _pause(d)
+    step = d.complete(AwaitResume, Resumed, by=PERSON)
+    d.expect(P.IMPLEMENTING)
+    assert (d.state.pending, d.state.ledger) == (in_flight, ledger)
+    assert step.effects == ()  # nothing new was issued
+    assert (d.state.resume_phase, d.state.suspended) == (None, ())
+    assert d.state.build.implementation_done
+    d.send(finished.model_copy(update={"at": d.tick()}))  # an answer from before the pause
+    assert d.effect(IntegrateBuild).command == IntegrateBuild(base_tree=BASE)
+
+
+def test_a_pause_journaled_before_effects_were_kept_replays_as_it_was_decided() -> None:
+    """Its work was issued again on resume, as a new effect with a new reservation, and the
+    answers journaled after it name that effect."""
+    d = Driver()
+    d.intake()
+    d.plan()
+    d.complete(ImplementPlan, ImplementationCompleted, spend=Spend(usd_micros=7))
+    old = d.effect(AuthorAcceptanceTests)
+    step = _pause(d, keeps_effects=False)
+    assert [e.command for e in step.effects] == [CancelEffects(effect_ids=(old.id,)), AwaitResume()]
+    assert (d.state.resume_commands, d.state.suspended) == ((old.command,), ())
+    assert d.state.ledger.reservations == ()
     d.complete(AwaitResume, Resumed, by=PERSON)
     d.expect(P.IMPLEMENTING)
-    assert [e.command for e in d.state.pending] == [
-        AuthorAcceptanceTests(plan=plan_ref(1), base_tree=BASE)
-    ]
-    assert d.state.build.implementation_done
-    assert d.state.ledger.reservations != ()  # the re-issued work is funded again
+    new = d.effect(AuthorAcceptanceTests)
+    assert (new.id, new.command) == (EffectId(f"run-1:{d.state.seq}:0"), old.command)
+    assert new.budget_usd_micros == d.state.limits.budget_usd_micros - 7  # all that is left
     d.complete(AuthorAcceptanceTests, AcceptanceTestsAuthored)
     assert d.effect(IntegrateBuild).command == IntegrateBuild(base_tree=BASE)
+    assert replay(d.events) == d.state
 
 
 def test_an_answer_to_work_cancelled_by_a_pause_is_rejected() -> None:
@@ -1072,7 +1099,8 @@ def test_a_paused_run_can_be_stopped(stop: str) -> None:
     else:
         d.send(CancelRequested(at=d.tick(), reason="operator"))
     d.expect(P.CANCELLED)
-    assert (d.state.resume_phase, d.state.resume_commands, d.state.pending) == (None, (), ())
+    assert (d.state.resume_phase, d.state.suspended, d.state.pending) == (None, (), ())
+    assert d.state.ledger.reservations == ()
 
 
 # ---------- global escapes
@@ -1222,10 +1250,11 @@ def test_replay_rebuilds_the_exact_state() -> None:
     assert replay(d.events) == d.state
 
 
-def test_replay_rebuilds_a_paused_and_resumed_run() -> None:
+@pytest.mark.parametrize("keeps_effects", [True, False])
+def test_replay_rebuilds_a_paused_and_resumed_run(keeps_effects: bool) -> None:
     d = Driver()
     d.intake()
-    _pause(d)
+    _pause(d, keeps_effects=keeps_effects)
     d.complete(AwaitResume, Resumed, by=PERSON)
     d.plan()
     assert replay(d.events) == d.state

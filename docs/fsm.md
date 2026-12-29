@@ -129,7 +129,7 @@ its pending effects and publishes its outcome.
 | Event | To | Why |
 |---|---|---|
 | `CancelRequested` | `CANCELLED` | operator cancellation |
-| `PauseRequested` | `PAUSED` | an operator pauses (not while a person is being asked) |
+| `PauseRequested` | `PAUSED` | an operator pauses, or the model API cannot be used (not while a person is being asked) |
 | `DeadlineExceeded` | `FAILED` | wall-clock limit (also any event stamped after it) |
 | `AgentFailed` | `FAILED` | agent invocation failed after gateway retries |
 | `AgentRefused` | `FAILED` | model and every fallback declined |

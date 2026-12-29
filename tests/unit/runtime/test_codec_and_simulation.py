@@ -12,7 +12,7 @@ from msa.core.effects import (
     RequestReview,
     ReviseChanges,
 )
-from msa.core.events import CancelRequested, PlanProduced, RevisionCompleted
+from msa.core.events import CancelRequested, PauseRequested, PlanProduced, RevisionCompleted
 from msa.core.ids import EffectId, FindingId
 from msa.core.values import Outcome, OutcomeReason, Owner
 from msa.runtime.clock import EPOCH, LogicalClock, SystemClock
@@ -59,6 +59,13 @@ def test_old_payloads_are_upcast_through_every_version() -> None:
     current = '{"kind": "cancel_requested", "at": "2026-01-01T00:00:00Z", "reason": "go"}'
     assert decode_event("cancel_requested", 1, current, upcasters=sparse, current=3) == (
         CancelRequested(at=EPOCH, reason="GO")
+    )
+
+
+def test_a_pause_journaled_before_effects_were_kept_loads_as_one_that_did_not() -> None:
+    legacy = '{"kind": "pause_requested", "at": "2026-01-01T00:00:00Z", "by": "ada", "reason": "x"}'
+    assert decode_event("pause_requested", 1, legacy) == PauseRequested(
+        at=EPOCH, by="ada", reason="x", keeps_effects=False
     )
 
 

@@ -199,10 +199,11 @@ class AwaitUnblock(Command):
 
 
 class AwaitResume(Command):
-    """PAUSED: an operator paused the run; it resumes where it was."""
+    """PAUSED: the run waits for an operator, and resumes where it was."""
 
     human: ClassVar[bool] = True
     kind: Literal["await_resume"] = "await_resume"
+    reason: str = ""  # why it was paused
 
 
 class CancelEffects(Command):
