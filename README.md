@@ -10,10 +10,10 @@ wrote? Each part below exists to stop one way that goes wrong, and the evidence 
 linked.
 
 <p align="center">
-  <img src="docs/demo/run.svg" alt="The demo run: each stage in turn, with the four planted mistakes caught by static analysis, the Tester's tests, security review and the Reviewer, then approved by a person">
+  <img src="https://raw.githubusercontent.com/sairambabu979-sys/multistep-agent/main/docs/demo/run.svg" alt="The demo run: each stage in turn, with the four planted mistakes caught by static analysis, the Tester's tests, security review and the Reviewer, then approved by a person">
 </p>
 
-The demo above is [one full run](docs/demo/README.md) of a four-file task, with the model
+The demo above is [one full run](https://github.com/sairambabu979-sys/multistep-agent/blob/main/docs/demo/README.md) of a four-file task, with the model
 scripted so it plants four mistakes. Each is caught by the stage built for it, and the run
 is killed mid-revision and resumes without redoing any finished work. Everything except the
 model is real: git, the sandbox, ruff, mypy, pytest, the security scan and the journal.
@@ -42,7 +42,7 @@ flowchart LR
 Underneath is a pure, event-sourced state machine: twenty states, every transition checked
 in code, every step written to a journal before it is acted on. A crashed run resumes where
 it stopped and does not pay for a model call twice. The full table of stages is in the
-[guide](docs/guide.md#the-workflow), and the generated diagram in [docs/fsm.md](docs/fsm.md).
+[guide](https://github.com/sairambabu979-sys/multistep-agent/blob/main/docs/guide.md#the-workflow), and the generated diagram in [docs/fsm.md](https://github.com/sairambabu979-sys/multistep-agent/blob/main/docs/fsm.md).
 
 ## Why each part exists
 
@@ -61,7 +61,7 @@ it stopped and does not pay for a model call twice. The full table of stages is 
 ## What it has shown with the real model
 
 Ten runs on small tasks, each capped at $5. Several planted a bug or a review finding on
-purpose, to see whether the stage meant to catch it would. [Full record](docs/live-runs.md).
+purpose, to see whether the stage meant to catch it would. [Full record](https://github.com/sairambabu979-sys/multistep-agent/blob/main/docs/live-runs.md).
 
 | Run | Cost | What happened |
 |---|---|---|
@@ -78,7 +78,7 @@ purpose, to see whether the stage meant to catch it would. [Full record](docs/li
 
 ## Where it falls short
 
-- **No measured success rate yet.** The [eval](docs/guide.md#the-eval-plan-11) (20 tasks
+- **No measured success rate yet.** The [eval](https://github.com/sairambabu979-sys/multistep-agent/blob/main/docs/guide.md#the-eval-plan-11) (20 tasks
   with hidden tests, and a rule for judging the Reviewer written before any results) has
   not been run. Ten runs show the parts work; they do not show how often it gets a task
   right.
@@ -112,7 +112,7 @@ you set it up every time:
 
 The last row is built but not yet run: `msa eval run --arm CC` puts Claude Code alone through
 the eval's 20 tasks with the same model and budget, scored by the same hidden tests
-([how it differs](docs/guide.md#the-eval-plan-11)).
+([how it differs](https://github.com/sairambabu979-sys/multistep-agent/blob/main/docs/guide.md#the-eval-plan-11)).
 
 ## Install
 
@@ -190,20 +190,20 @@ uv run msa run --repo path/to/repo --task "Add a --verbose flag to the CLI"
 
 The checkout is never modified. When every gate has passed, the run writes the pull request
 to `.msa/runs/<run>/pr.md` and waits for you to approve it with `uv run msa approve <run>`.
-The [guide](docs/guide.md#running-it-on-your-repository) covers the rest.
+The [guide](https://github.com/sairambabu979-sys/multistep-agent/blob/main/docs/guide.md#running-it-on-your-repository) covers the rest.
 
 ## Go deeper
 
-- [Guide](docs/guide.md): running it on your repository, answering a run, the HTTP API and
+- [Guide](https://github.com/sairambabu979-sys/multistep-agent/blob/main/docs/guide.md): running it on your repository, answering a run, the HTTP API and
   the web workbench, how each part is built, how it is verified, the eval, and development.
-- [Live runs](docs/live-runs.md): every run with the real model, in full.
-- [Design](docs/PLAN.md) and [decision records](docs/adr/).
-- [Security checklist](SECURITY.md): each threat, its control, and the test that proves it.
+- [Live runs](https://github.com/sairambabu979-sys/multistep-agent/blob/main/docs/live-runs.md): every run with the real model, in full.
+- [Design](https://github.com/sairambabu979-sys/multistep-agent/blob/main/docs/PLAN.md) and [decision records](https://github.com/sairambabu979-sys/multistep-agent/tree/main/docs/adr).
+- [Security checklist](https://github.com/sairambabu979-sys/multistep-agent/blob/main/SECURITY.md): each threat, its control, and the test that proves it.
 
 ## Security
 
-Report a vulnerability privately; see [SECURITY.md](SECURITY.md).
+Report a vulnerability privately; see [SECURITY.md](https://github.com/sairambabu979-sys/multistep-agent/blob/main/SECURITY.md).
 
 ## License
 
-[MIT](LICENSE).
+[MIT](https://github.com/sairambabu979-sys/multistep-agent/blob/main/LICENSE).
