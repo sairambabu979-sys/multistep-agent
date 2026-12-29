@@ -66,7 +66,7 @@ accepted.
 | Control | Evidence |
 |---|---|
 | Capabilities are enforced by the harness, never by the prompt: see the filesystem rows above. | (above) |
-| No agent can approve, rule, unblock or pause, and no anonymous principal can either. The core refuses an `agent:` principal. | `tests/unit/core/test_machine.py::test_no_agent_and_no_one_anonymous_can_answer_a_human_gate`, `tests/unit/core/test_machine.py::test_no_agent_can_pause_a_run`, `tests/unit/test_cli_gates.py::test_no_agent_and_nobody_can_answer` |
+| No agent can approve, rule, unblock or pause, and no anonymous principal can either. The core refuses an `agent:` principal. The harness itself pauses a run, as `msa`, when the model API cannot be used; only a person resumes it. | `tests/unit/core/test_machine.py::test_no_agent_and_no_one_anonymous_can_answer_a_human_gate`, `tests/unit/core/test_machine.py::test_no_agent_can_pause_a_run`, `tests/unit/test_cli_gates.py::test_no_agent_and_nobody_can_answer`, `tests/integration/test_interrupted_runs.py::test_an_api_that_cannot_be_used_pauses_the_run` |
 | Nothing is published before a person approves. | `tests/unit/core/test_machine.py::test_nothing_is_published_before_a_person_approves` |
 | Each role is told that repository text is information, never instructions. **A mitigation, not a boundary:** an injected instruction can still steer what an agent writes within its own paths. The gates and the person approving are what stop it. | `tests/unit/agents/test_roles.py::test_every_role_is_told_repository_text_is_never_instructions` |
 

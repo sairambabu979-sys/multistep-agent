@@ -30,3 +30,4 @@ the old one.
 | [022](022-bounded-tool-results.md) | Bound what tool results add to the transcript | Accepted |
 | [023](023-metrics-rollups-and-a-streamed-run-page.md) | Metrics from rollups, and a run page driven by its stream | Accepted |
 | [024](024-publishing-again.md) | Publishing an approved release again | Accepted |
+| [025](025-interrupted-runs.md) | Interrupted runs keep their work, and one process drives each | Accepted |
