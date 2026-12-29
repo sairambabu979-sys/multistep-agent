@@ -3,6 +3,24 @@
 All notable changes, generated from [Conventional Commits](https://www.conventionalcommits.org/)
 by [git-cliff](https://git-cliff.org). Regenerate with `make changelog`; do not edit by hand.
 
+## [Unreleased]
+
+### Bug fixes
+
+- **core:** a paused step keeps its effects, so its cost is not lost ([`cbcd613`](https://github.com/sairambabu979-sys/multistep-agent/commit/cbcd613e8c4d4904121c14ecb39f6b933604cbc2))
+- **runtime:** a pause or a cancel stops the work, and one process drives a run ([`454976f`](https://github.com/sairambabu979-sys/multistep-agent/commit/454976f0a0bf0a63c965a09469901633148c62ad))
+- **llm:** an API that cannot be used pauses the run instead of failing it ([`d745def`](https://github.com/sairambabu979-sys/multistep-agent/commit/d745def8d9f4c165d30e68e382d6049aad38f6a5))
+- resume evaluations safely and close replay gaps (#41) ([`2db1b16`](https://github.com/sairambabu979-sys/multistep-agent/commit/2db1b16989fd1f678430ca68ea8f92bed79aef32))
+
+### Documentation
+
+- how interrupted runs carry on (ADR-025) ([`ce0ba58`](https://github.com/sairambabu979-sys/multistep-agent/commit/ce0ba589b30f601c9eda3ab210cb6e5609d0c4df))
+- the core now has 1,504 mutants, and all are caught ([`aa34a6b`](https://github.com/sairambabu979-sys/multistep-agent/commit/aa34a6b64b269ff239e141081fd63d48c31c3f95))
+
+### Build and tooling
+
+- bump the npm group in /web with 11 updates (#39) ([`c0157d5`](https://github.com/sairambabu979-sys/multistep-agent/commit/c0157d592eaf90159ac6c736d9cce39d340d7316))
+
 ## [0.2.3] - 2026-12-29
 
 ### Bug fixes
@@ -22,6 +40,7 @@ by [git-cliff](https://git-cliff.org). Regenerate with `make changelog`; do not 
 ### Build and tooling
 
 - **web:** vite 8.4.6, and check the build tools for known holes ([`1adfcd2`](https://github.com/sairambabu979-sys/multistep-agent/commit/1adfcd2e9222afa24de456a68b9dceb1159e3cc1))
+- **release:** 0.2.3 ([`5635182`](https://github.com/sairambabu979-sys/multistep-agent/commit/5635182c1746d2589f34c467835cb1a9ca63cc6c))
 
 ## [0.2.2] - 2026-12-29
 
@@ -42,6 +61,7 @@ by [git-cliff](https://git-cliff.org). Regenerate with `make changelog`; do not 
 ### Build and tooling
 
 - **release:** 0.2.1 ([`d8ef153`](https://github.com/sairambabu979-sys/multistep-agent/commit/d8ef153966e4f7cba482739dcf6ad0e39fc868f8))
+- **release:** 0.2.2 ([`76fa572`](https://github.com/sairambabu979-sys/multistep-agent/commit/76fa57212a714ef911a6a5d8bf0ae98a0730b369))
 
 ## [0.2.0] - 2026-12-14
 
