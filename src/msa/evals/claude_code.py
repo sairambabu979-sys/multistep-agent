@@ -53,6 +53,8 @@ PROMPT = (
 # Kept out of the delivered tree, like the caches materialize() leaves out.
 IGNORED = ("__pycache__/", ".pytest_cache/", ".mypy_cache/", ".ruff_cache/", ".claude/")
 FINAL_MESSAGE_CHARS = 4000
+INTERRUPT_GRACE_SECONDS = 5
+KILL_GRACE_SECONDS = 1
 
 
 def claude() -> str | None:
@@ -136,11 +138,30 @@ async def run_claude_code(
             stderr=asyncio.subprocess.PIPE,
             start_new_session=True,  # its own process group, so a kill reaches every child
         )
+        communicating = asyncio.create_task(process.communicate())
         try:
-            out, err = await asyncio.wait_for(process.communicate(), timeout)
+            out, err = await asyncio.wait_for(asyncio.shield(communicating), timeout)
         except TimeoutError:
-            out, err = b"", b""
             timed_out = True
+            # Claude Code emits a final JSON result (including spend) on SIGINT. Signal only
+            # it first; its child commands are still stopped with the process group below.
+            with contextlib.suppress(ProcessLookupError):
+                process.send_signal(signal.SIGINT)
+            try:
+                out, err = await asyncio.wait_for(
+                    asyncio.shield(communicating), INTERRUPT_GRACE_SECONDS
+                )
+            except TimeoutError:
+                _kill_group(process.pid)
+                try:
+                    out, err = await asyncio.wait_for(
+                        asyncio.shield(communicating), KILL_GRACE_SECONDS
+                    )
+                except TimeoutError:
+                    communicating.cancel()
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await communicating
+                    out, err = b"", b""
         else:
             timed_out = False
         finally:
@@ -231,12 +252,14 @@ def _spend(report: dict[str, Any] | None) -> dict[str, Any]:
     if report is None:
         return {}
     usage = report.get("usage") or {}
+    cache_read = int(usage.get("cache_read_input_tokens") or 0)
     return {
         "spend_usd": float(report.get("total_cost_usd") or 0.0),
         "input_tokens": int(usage.get("input_tokens") or 0)
-        + int(usage.get("cache_creation_input_tokens") or 0),
+        + int(usage.get("cache_creation_input_tokens") or 0)
+        + cache_read,
         "output_tokens": int(usage.get("output_tokens") or 0),
-        "cache_read_tokens": int(usage.get("cache_read_input_tokens") or 0),
+        "cache_read_tokens": cache_read,
     }
 
 
@@ -245,7 +268,8 @@ def _outcome(report: dict[str, Any] | None, timed_out: bool, delivered: bool) ->
         return "timed out: the run's wall clock ([limits].wall_clock_minutes)"
     assert report is not None
     if report.get("is_error"):
-        return f"claude code: {report.get('subtype') or 'error'}"
+        reason = report.get("terminal_reason") or report.get("subtype") or "error"
+        return f"claude code: {reason}"
     return None if delivered else "claude code changed nothing"
 
 

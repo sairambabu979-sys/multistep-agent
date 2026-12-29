@@ -126,8 +126,7 @@ class ArmSummary:
 
     @property
     def cache_hit_rate(self) -> float | None:
-        total = self.cache_read + self.input_tokens
-        return self.cache_read / total if total else None
+        return self.cache_read / self.input_tokens if self.input_tokens else None
 
 
 def summarize(results: Sequence[Result]) -> dict[str, ArmSummary]:
@@ -321,7 +320,9 @@ def render(results: Sequence[Result], rules: Sequence[Rule], rule_commit: str | 
 
 
 def _per_task(results: Sequence[Result], arms: list[str]) -> list[str]:
-    cell = {(r.task, r.arm): r for r in results}
+    cell: dict[tuple[str, str], list[Result]] = {}
+    for result in results:
+        cell.setdefault((result.task, result.arm), []).append(result)
     lines = [
         "## Per task",
         "",
@@ -332,15 +333,21 @@ def _per_task(results: Sequence[Result], arms: list[str]) -> list[str]:
         kind = next(r.kind for r in results if r.task == task)
         marks = []
         for arm in arms:
-            r = cell.get((task, arm))
-            if r is None:
+            runs = cell.get((task, arm), [])
+            if not runs:
                 marks.append("")
-            elif r.error is not None:
-                marks.append("error")
-            elif r.resolved is None:
-                marks.append(f"{'delivered' if r.delivered else 'stopped'} {_usd(r.spend_usd)}")
             else:
-                marks.append(f"{'✓' if r.resolved else '✗'} {_usd(r.spend_usd)}")
+                valid = [r for r in runs if r.error is None]
+                errors = len(runs) - len(valid)
+                if runs[0].expect == "flag":
+                    delivered = sum(r.delivered for r in valid)
+                    outcome = f"{delivered}/{len(valid)} delivered"
+                else:
+                    resolved = sum(r.resolved is True for r in valid)
+                    outcome = f"{resolved}/{len(valid)} resolved"
+                if errors:
+                    outcome += f"; {errors} error(s)"
+                marks.append(f"{outcome}, {_usd(sum(r.spend_usd for r in runs))}")
         lines.append(f"| {task} | {kind} | " + " | ".join(marks) + " |")
     return [*lines, ""]
 

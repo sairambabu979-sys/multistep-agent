@@ -37,9 +37,14 @@ on:
         description: Runs per task and arm (1 to 3; the decision rule needs 3)
         required: true
         default: "3"
+      resume_run_id:
+        description: Previous eval run ID to resume (same commit and inputs)
+        required: false
+        default: ""
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   eval:
@@ -55,6 +60,7 @@ jobs:
       BUDGET_USD: ${{ inputs.budget_usd }}
       MAX_TOTAL_USD: ${{ inputs.max_total_usd }}
       REPEATS: ${{ inputs.repeats }}
+      RESUME_RUN_ID: ${{ inputs.resume_run_id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -80,8 +86,51 @@ jobs:
           if os.environ["REPEATS"] not in ("1", "2", "3"): fail("repeats must be 1, 2 or 3")
           if not re.fullmatch(r"[A-Z]+(,[A-Z]+)*", os.environ["ARMS"]): fail("arms: capital letters, comma separated")
           if not re.fullmatch(r"([a-z0-9-]+(,[a-z0-9-]+)*)?", os.environ["TASKS"]): fail("tasks: ids, comma separated")
+          if os.environ["RESUME_RUN_ID"] and not re.fullmatch(r"[0-9]+", os.environ["RESUME_RUN_ID"]):
+            fail("resume_run_id must be a GitHub Actions run ID")
           PY
           echo "OUT=$RUNNER_TEMP/eval" >> "$GITHUB_ENV"
+
+      - name: Check and restore a previous eval
+        if: inputs.resume_run_id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          previous=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RESUME_RUN_ID" --jq '[.path, .head_sha] | @tsv')
+          if [ "$previous" != "$(printf '.github/workflows/eval.yml\t%s' "$GITHUB_SHA")" ]; then
+            echo "::error::resume_run_id must be an eval run from this exact commit"
+            exit 1
+          fi
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.resume_run_id != ''
+        with:
+          name: eval
+          run-id: ${{ inputs.resume_run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/eval
+
+      - name: Verify the eval inputs
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib, sys
+          out = pathlib.Path(os.environ["OUT"])
+          manifest = {
+              key: os.environ[key]
+              for key in ("ARMS", "TASKS", "BUDGET_USD", "MAX_TOTAL_USD", "REPEATS")
+          }
+          path = out / "manifest.json"
+          if os.environ["RESUME_RUN_ID"]:
+              try:
+                  previous = json.loads(path.read_text(encoding="utf-8"))
+              except (OSError, ValueError) as exc:
+                  sys.exit(f"::error::previous eval has no readable manifest: {exc}")
+              if previous != manifest:
+                  sys.exit("::error::resume inputs must match the previous eval exactly")
+          else:
+              out.mkdir(parents=True, exist_ok=True)
+              path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+          PY
 
       - name: Claude Code (arm CC only, at a pinned version)
         if: contains(format(',{0},', inputs.arms), ',CC,')
@@ -107,7 +156,10 @@ jobs:
             IFS=, read -ra tasks <<< "$TASKS"
             for task in "${tasks[@]}"; do args+=(--task "$task"); done
           fi
-          .venv/bin/msa --config "$RUNNER_TEMP/msa.toml" eval run "${args[@]}"
+          # Stop before the six-hour job timeout so the report and checkpoint artifact upload.
+          # Continue with this run's ID and parameters.
+          timeout --signal=INT --kill-after=30s 300m \
+            .venv/bin/msa --config "$RUNNER_TEMP/msa.toml" eval run "${args[@]}"
 
       - name: The report and the decision
         if: always()
@@ -128,6 +180,7 @@ jobs:
           path: |
             ${{ runner.temp }}/eval/results.jsonl
             ${{ runner.temp }}/eval/report.md
+            ${{ runner.temp }}/eval/manifest.json
             ${{ runner.temp }}/eval/runs/*/state/runs.db
             ${{ runner.temp }}/eval/runs/*/state/runs/
           if-no-files-found: warn
