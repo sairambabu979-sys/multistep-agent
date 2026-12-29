@@ -116,11 +116,18 @@ the eval's 20 tasks with the same model and budget, scored by the same hidden te
 
 ## Install
 
-Install the command from GitHub with [uv](https://docs.astral.sh/uv/) (Python 3.12 or
-newer):
+Install the command from [PyPI](https://pypi.org/project/multistep-agent/) with
+[uv](https://docs.astral.sh/uv/) (Python 3.12 or newer):
 
 ```text
-uv tool install git+https://github.com/sairambabu979-sys/multistep-agent
+uv tool install multistep-agent
+```
+
+To upgrade, or to replace a copy installed from GitHub, add `--upgrade`. Without it, uv keeps
+the version already installed:
+
+```text
+uv tool install --upgrade multistep-agent
 ```
 
 Then, in the directory you will run it from, write a settings file fitted to the repository
@@ -148,8 +155,9 @@ up to `[limits].budget_usd` per run ($5 by default).
 
 ## Try it
 
-Requires [uv](https://docs.astral.sh/uv/). Preference commands also require
-[ripgrep](https://github.com/BurntSushi/ripgrep) to validate regex checks when loading them.
+From a clone of this repository, with [uv](https://docs.astral.sh/uv/). Preference commands
+also require [ripgrep](https://github.com/BurntSushi/ripgrep) to validate regex checks when
+loading them.
 
 ```bash
 uv sync
