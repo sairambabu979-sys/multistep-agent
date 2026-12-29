@@ -121,12 +121,12 @@ def test_a_timeout_holds_and_leaves_no_file_open(tree: Tree, code: str) -> None:
 
     async def leaked() -> int:
         await box.execute([PY, "-c", "pass"], shown="python")  # asyncio's own files
-        before = set(os.listdir("/proc/self/fd"))
+        before = set(os.listdir("/dev/fd"))
         done = await box.execute([PY, "-c", code], shown="python")
         assert done.timed_out
         assert done.seconds < 4
         await asyncio.sleep(0.05)
-        return len(set(os.listdir("/proc/self/fd")) - before)
+        return len(set(os.listdir("/dev/fd")) - before)
 
     gc.disable()  # which would hide the leak, in its own time
     try:
