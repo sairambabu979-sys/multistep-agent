@@ -30,7 +30,15 @@ BRANCH = "aegis/run-1"
 
 
 def git(cwd: Path, *args: str) -> str:
-    done = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=True)
+    if (cwd / "HEAD").is_file() and (cwd / "objects").is_dir():
+        done = subprocess.run(
+            ["git", "--git-dir", str(cwd), *args],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+    else:
+        done = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=True)
     return done.stdout.strip()
 
 

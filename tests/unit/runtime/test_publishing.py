@@ -37,6 +37,12 @@ IDENTITY = {
 
 
 def git(cwd: Path, *args: str) -> str:
+    if (cwd / "HEAD").is_file() and (cwd / "objects").is_dir():
+        argv = ["git", "--git-dir", str(cwd), *args]
+        done = subprocess.run(
+            argv, check=True, capture_output=True, text=True, env={**os.environ, **IDENTITY}
+        )
+        return done.stdout.strip()
     done = subprocess.run(
         ["git", *args], cwd=cwd, check=True, capture_output=True, text=True,
         env={**os.environ, **IDENTITY},
