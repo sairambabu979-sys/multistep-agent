@@ -263,8 +263,12 @@ jobs:
       - name: Unit tests
         run: npx vitest run
 
-      - name: Audit production dependencies
-        run: npm audit --omit=dev --audit-level=high
+      - name: Audit dependencies
+        # The build and test tools run here and on every developer's machine, so a critical
+        # hole in one fails too.
+        run: |
+          npm audit --omit=dev --audit-level=high
+          npm audit --audit-level=critical
 
       - name: Browser
         run: npx playwright install --with-deps chromium

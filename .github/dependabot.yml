@@ -1,4 +1,5 @@
-# Keeps the commit SHAs the workflows pin their actions to current.
+# Keeps current the commit SHAs the workflows pin their actions to, and the exact versions
+# the workbench pins.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -9,4 +10,13 @@ updates:
       prefix: ci
     groups:
       actions:
+        patterns: ["*"]
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: build
+    groups:
+      npm:
         patterns: ["*"]
