@@ -74,6 +74,7 @@ accepted.
 
 | Control | Evidence |
 |---|---|
+| Every added line is checked for secrets, whatever the file: its name, its encoding, its line endings, a `-diff` or `binary` attribute and the repository's own diff settings hide nothing. | `tests/unit/runtime/test_patches.py::test_a_secret_is_found_wherever_the_change_puts_it`, `tests/unit/runtime/test_patches.py::test_the_repositorys_diff_settings_change_nothing` |
 | Insecure calls in the added lines (`eval`, shell commands, unpickling, unsafe YAML, TLS verification off) are found in the syntax tree and block. | `tests/unit/runtime/test_stages.py::test_insecure_calls_are_found_in_the_syntax_tree_on_added_lines_only` |
 | A known-vulnerable pinned Python dependency the change adds blocks. | `tests/unit/runtime/test_stages.py::test_a_vulnerable_dependency_the_change_adds_blocks` |
 | A path no role may write never reaches a release, whatever produced it. | `tests/unit/runtime/test_stages.py::test_a_path_no_role_may_write_is_never_released` |

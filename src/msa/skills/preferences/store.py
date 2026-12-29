@@ -62,7 +62,7 @@ def _round_trip() -> YAML:
 def _read(path: Path) -> object:
     try:
         return _safe().load(path.read_text(encoding="utf-8"))
-    except YAMLError as exc:
+    except (YAMLError, ValueError) as exc:  # not UTF-8, or no such date
         raise PreferenceError(f"{path}: not valid YAML: {exc}") from None
 
 

@@ -211,7 +211,7 @@ def user_dir() -> Path:
 def read_document(path: Path) -> SkillDocument:
     try:
         data: Any = _yaml().load(path.read_text(encoding="utf-8"))
-    except YAMLError as exc:
+    except (YAMLError, ValueError) as exc:  # not UTF-8, or no such date
         raise SkillError(f"{path}: not valid YAML: {exc}") from None
     return parse_document(data, str(path))
 

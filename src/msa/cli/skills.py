@@ -8,7 +8,7 @@ from typing import Annotated
 
 import typer
 
-from msa.cli.common import Repo, _fail, _settings
+from msa.cli.common import Repo, _fail, _read_text, _settings
 from msa.config import MsaConfig
 from msa.skills import policy, registry
 from msa.skills.preferences import PreferenceError
@@ -97,7 +97,7 @@ def skills_add(
     try:
         skill = registry.add(
             repo.resolve(),
-            file.read_text(encoding="utf-8"),
+            _read_text(file),
             layer=_layer(layer),
             capabilities=settings.capabilities,
             forbidden=rules.forbidden_tools,

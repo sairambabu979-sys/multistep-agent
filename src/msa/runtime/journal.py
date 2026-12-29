@@ -493,16 +493,21 @@ class SqliteJournal(SqlJournal):
     def __init__(self, path: Path | str) -> None:
         self.path = str(path)
         self.location = self.path
-        if self.path != ":memory:":
-            Path(self.path).parent.mkdir(parents=True, exist_ok=True)
-        self._db = sqlite3.connect(self.path, isolation_level=None)  # explicit transactions
+        try:
+            if self.path != ":memory:":
+                Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+            self._db = sqlite3.connect(self.path, isolation_level=None)  # explicit transactions
+        except (OSError, sqlite3.Error) as exc:
+            raise JournalError(f"cannot open the journal {self.path}: {exc}") from exc
         try:
             self._db.execute("PRAGMA journal_mode=WAL")
             self._db.execute("PRAGMA synchronous=FULL")
             self._db.execute("PRAGMA foreign_keys=ON")
             self._migrate()
-        except BaseException:
+        except BaseException as exc:
             self._db.close()  # never leak the connection when the journal is unusable
+            if isinstance(exc, sqlite3.Error):  # not a database, locked, on a read-only disk...
+                raise JournalError(f"cannot open the journal {self.path}: {exc}") from exc
             raise
 
     def close(self) -> None:

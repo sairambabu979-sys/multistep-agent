@@ -6,6 +6,7 @@ run, so each gate is answered here through the API."""
 
 from __future__ import annotations
 
+import json
 import time
 import uuid
 from collections.abc import AsyncIterator, Iterator
@@ -560,3 +561,76 @@ def test_metrics_aggregate_every_run(api: TestClient, tokens: dict[str, str]) ->
     assert body["by_outcome"] == {"cancelled": 1, "completed": 1}
     assert body["mean_revisions_completed"] == 0
     assert body["mean_working_seconds_completed"] > 0
+
+
+# ---------- requests and state that cannot be served
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        '{"task": "half a pair: \\ud800"}',
+        '{"task": "x", "budget_usd": NaN}',
+        '{"task": "x", "budget_usd": Infinity}',
+        '{"task": "x", "budget_usd": 1e308}',
+        '{"task": "x", "budget_usd": 1e999}',
+    ],
+)
+def test_input_json_cannot_carry_is_refused_not_a_server_error(
+    api: TestClient, tokens: dict[str, str], body: str
+) -> None:
+    headers = auth(tokens["operator"]) | {"Content-Type": "application/json"}
+    response = api.post("/api/runs", content=body, headers=headers)
+    assert response.status_code == 422
+    assert all(e.keys() == {"type", "loc", "msg"} for e in response.json()["detail"])
+
+
+def test_a_refusal_never_repeats_the_input(api: TestClient, tokens: dict[str, str]) -> None:
+    body = {"verdicts": {"\ud800": "hunter2"}}
+    headers = auth(tokens["approver"]) | {"Content-Type": "application/json"}
+    response = api.post("/api/runs/r1/rule", content=json.dumps(body), headers=headers)
+    assert response.status_code == 422
+    assert "hunter2" not in response.text
+
+
+@pytest.mark.parametrize("route", ["events", "stream"])
+def test_a_sequence_number_past_the_journals_range_is_refused(
+    api: TestClient, tokens: dict[str, str], route: str
+) -> None:
+    start(api, tokens["operator"])
+    url = f"/api/runs/r1/{route}?after="
+    assert api.get(f"{url}{2**63}", headers=auth(tokens["viewer"])).status_code == 422
+    if route == "events":
+        last = api.get(f"{url}{2**63 - 1}", headers=auth(tokens["viewer"]))
+        assert (last.status_code, last.json()) == (200, [])
+
+
+def test_damaged_tokens_admit_nobody_and_say_so(
+    api: TestClient, tokens: dict[str, str], state_dir: Path
+) -> None:
+    (state_dir / "tokens.json").write_bytes(b"\xff\xfe")
+    response = api.get("/api/me", headers=auth(tokens["admin"]))
+    assert response.status_code == 503
+    assert "tokens" in response.json()["detail"]
+    assert str(state_dir) not in response.text  # the caller is anonymous
+
+
+def test_a_journal_that_cannot_be_opened_is_503(tmp_path: Path) -> None:
+    state = tmp_path / "state"
+    token = TokenStore(state / "tokens.json").issue("ana", Role.VIEWER)
+    settings = Settings(repo=tmp_path, state_dir=state)
+    with TestClient(create_app(settings, factory=parking)) as api:
+        (state / "runs.db").write_bytes(b"not a database, whatever its name says")
+        response = api.get("/api/runs", headers=auth(token))
+    assert (response.status_code, str(state) in response.text) == (503, False)
+
+
+def test_a_run_file_that_is_not_text_is_still_served(
+    api: TestClient, tokens: dict[str, str], state_dir: Path
+) -> None:
+    start(api, tokens["operator"])
+    directory = state_dir / "runs" / "r1"
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "report.md").write_bytes(b"ok \xff")
+    response = api.get("/api/runs/r1/files/report.md", headers=auth(tokens["viewer"]))
+    assert (response.status_code, response.text) == (200, "ok \ufffd")

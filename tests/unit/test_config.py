@@ -204,3 +204,27 @@ def test_the_api_listens_on_loopback_unless_told_otherwise() -> None:
     """SECURITY.md (the HTTP API): exposing it is a deliberate setting."""
     assert ServiceConfig().host == "127.0.0.1"
     assert ServiceConfig().cors_origins == ()
+
+
+@pytest.mark.parametrize(
+    ("setting", "value"),
+    [
+        ("limits.budget_usd", "inf"),
+        ("limits.budget_usd", "1e308"),
+        ("limits.wall_clock_minutes", str(10**30)),
+        ("admission.max_budget_usd", "inf"),
+        ("sandbox.timeout_seconds", "inf"),
+        ("api.timeout_seconds", "nan"),
+    ],
+)
+def test_an_amount_or_a_deadline_must_be_finite(tmp_path: Path, setting: str, value: str) -> None:
+    """``budget_usd = inf`` passed ``msa config check``, then every run crashed."""
+    section, _, key = setting.partition(".")
+    text = (ROOT / "msa.toml").read_text(encoding="utf-8")
+    head, found, tail = text.partition(f"\n[{section}]\n")
+    changed, count = re.subn(rf"(?m)^{key} = [^\s#]+", f"{key} = {value}", tail, count=1)
+    assert found
+    assert count == 1
+    (tmp_path / "msa.toml").write_text(head + found + changed, encoding="utf-8")
+    with pytest.raises(ConfigError, match=setting):
+        load_config(tmp_path / "msa.toml")

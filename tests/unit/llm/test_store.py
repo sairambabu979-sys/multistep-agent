@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from msa.llm import fake
-from msa.llm.store import MemoryResponseStore, ResponseStore, SqliteResponseStore
+from msa.llm.store import MemoryResponseStore, ResponseStore, SqliteResponseStore, StoreUnusable
 
 
 @pytest.fixture(params=["memory", "sqlite"])
@@ -70,7 +70,7 @@ def test_an_in_memory_sqlite_store_works_without_a_directory() -> None:
 def test_a_store_that_cannot_be_opened_does_not_leak_its_connection(tmp_path: Path) -> None:
     path = tmp_path / "not-a-database.db"
     path.write_bytes(b"this is not sqlite" * 100)
-    with pytest.raises(sqlite3.DatabaseError):
+    with pytest.raises(StoreUnusable, match="not a database"):
         SqliteResponseStore(path)
 
 

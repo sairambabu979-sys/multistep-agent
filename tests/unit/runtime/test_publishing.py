@@ -11,7 +11,9 @@ import json
 import os
 import stat
 import subprocess
+import sys
 import threading
+import time
 from collections.abc import Coroutine, Iterator
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -444,3 +446,29 @@ def test_the_outcome_line_says_where_the_release_went() -> None:
     )
     failed = Publication(mode=PublishMode.PUSH, branch="aegis/r", commit="c0ffee", error="denied")
     assert publishing.describe(failed) == "aegis/r at c0ffee; push did not complete: denied"
+
+
+NOISY = "import sys\nwhile True: sys.stdout.write('x' * 65536)"
+
+
+def test_a_command_that_never_stops_printing_still_times_out() -> None:
+    """On Python 3.12 this never returned."""
+    started = time.monotonic()
+    with pytest.raises(PublishError, match=r"timed out after 0\.5s"):
+        asyncio.run(publishing._run([sys.executable, "-c", NOISY], timeout=0.5))
+    assert time.monotonic() - started < 4
+
+
+def test_a_cancelled_command_is_killed_not_waited_for() -> None:
+    async def cancelled() -> float:
+        run = asyncio.ensure_future(
+            publishing._run([sys.executable, "-c", "import time; time.sleep(60)"], timeout=60)
+        )
+        await asyncio.sleep(0.3)
+        started = time.monotonic()
+        run.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await run
+        return time.monotonic() - started
+
+    assert asyncio.run(cancelled()) < 4

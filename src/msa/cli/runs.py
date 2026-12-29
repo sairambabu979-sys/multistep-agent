@@ -23,6 +23,7 @@ from msa.cli.common import (
     Quiet,
     Repo,
     Run,
+    _amount,
     _drive,
     _drive_live,
     _fail,
@@ -30,6 +31,7 @@ from msa.cli.common import (
     _journal,
     _journal_url,
     _outcome_line,
+    _read_text,
     _settings,
     _usd,
     _with_efforts,
@@ -42,7 +44,7 @@ from msa.cli.temporal import (
     _driven_by_temporal,
     _start_on_temporal,
 )
-from msa.config import LimitsConfig
+from msa.config import MAX_BUDGET_USD, LimitsConfig
 from msa.core import RunState, TransitionRejected, transition
 from msa.core.effects import (
     AwaitHumanRuling,
@@ -68,7 +70,8 @@ from msa.core.events import (
 )
 from msa.core.ids import FindingId, RunId
 from msa.core.values import Escalation, PlanGate, PublishMode, Resolution, Verdict
-from msa.llm.cassette import CassetteMiss
+from msa.llm.cassette import CassetteMiss, CassetteUnreadable
+from msa.llm.store import StoreUnusable
 from msa.runtime import publishing, republish
 from msa.runtime.artifacts import RunFiles
 from msa.runtime.clock import SystemClock
@@ -76,6 +79,9 @@ from msa.runtime.intake import secrets_in_task
 from msa.runtime.journal import JournalError, PastTheEnd, SqlJournal, UnknownRun, open_journal
 from msa.runtime.live import LiveEnvironment
 from msa.runtime.simulation import Profile, SimulationConfig, digest
+
+# What a live run reads its model's answers from, when it cannot.
+_UNUSABLE = (CassetteMiss, CassetteUnreadable, StoreUnusable)
 
 
 @app.command(name="run")
@@ -90,7 +96,10 @@ def run_task(
     pref: Pref = None,
     run_id: Annotated[str | None, typer.Option(help="Defaults to run-<random>.")] = None,
     budget_usd: Annotated[
-        float | None, typer.Option(min=0.000001, help="\\[default: msa.toml]")
+        float | None,
+        typer.Option(
+            min=0.000001, max=MAX_BUDGET_USD, callback=_amount, help="\\[default: msa.toml]"
+        ),
     ] = None,
     record: Annotated[
         Path | None,
@@ -120,7 +129,7 @@ def run_task(
         raise _fail("--record and --replay cannot be combined")
     settings = _with_efforts(_settings(ctx), effort, "msa run")
     if task_file is not None:
-        task = task_file.read_text(encoding="utf-8")
+        task = _read_text(task_file)
     text = task or ""
     if not text.strip():
         raise _fail("the task is empty")
@@ -151,14 +160,14 @@ def run_task(
     if replay is None:  # no credentials: stop before the journal is even created
         asyncio.run(common._live_client(settings).aclose())
     url, schema = _journal_url(settings.journal, db), settings.journal.schema_name
-    with open_journal(journal_path, url, schema=schema) as journal:
-        try:
+    try:
+        with open_journal(journal_path, url, schema=schema) as journal:
             state = _drive(
                 rid,
                 _drive_live(settings, journal, environment, rid, quiet=quiet, limits=limits),
             )
-        except (JournalError, ValidationError, CassetteMiss) as exc:
-            raise _fail(str(exc)) from exc
+    except (JournalError, ValidationError, *_UNUSABLE) as exc:
+        raise _fail(str(exc)) from exc
     typer.echo(_outcome_line(state))
 
 
@@ -173,7 +182,10 @@ def simulate(
     plan_gate: Annotated[PlanGate | None, typer.Option(help="\\[default: msa.toml]")] = None,
     escalation: Annotated[Escalation | None, typer.Option(help="\\[default: msa.toml]")] = None,
     budget_usd: Annotated[
-        float | None, typer.Option(min=0.000001, help="\\[default: msa.toml]")
+        float | None,
+        typer.Option(
+            min=0.000001, max=MAX_BUDGET_USD, callback=_amount, help="\\[default: msa.toml]"
+        ),
     ] = None,
     quiet: Quiet = False,
     db: Db = None,
@@ -272,9 +284,12 @@ def _resume_live(
             "a run that was recording a cassette cannot be resumed: the cassette would hold "
             "only the resumed half. Record it again from the start."
         )
-    return _drive(
-        rid, _drive_live(settings, journal, live_environment, rid, quiet=quiet, limits=None)
-    )
+    try:
+        return _drive(
+            rid, _drive_live(settings, journal, live_environment, rid, quiet=quiet, limits=None)
+        )
+    except _UNUSABLE as exc:
+        raise _fail(str(exc)) from exc
 
 
 @app.command()

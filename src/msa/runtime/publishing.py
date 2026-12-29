@@ -21,6 +21,7 @@ open pull request for the branch is found and reused, not opened twice.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
 import re
@@ -35,6 +36,8 @@ from urllib.parse import quote
 
 from msa.config import PublishConfig
 from msa.core.values import Publication, PublishMode
+from msa.lines import split_lines
+from msa.tools.sandbox import reap
 
 BODY_LIMIT = 65_000  # GitHub refuses a pull request body over 65,536 characters
 _CREDENTIALS_IN_URL = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^/@\s]+@")
@@ -69,7 +72,7 @@ def repository_of(url: str) -> str:
 def pr_body(markdown: str) -> str:
     """``pr.md`` as a pull request body: without its ``# title`` line, which is the pull
     request's title, and within GitHub's size limit."""
-    lines = markdown.lstrip("\n").splitlines()
+    lines = split_lines(markdown.lstrip("\n"))
     if lines and lines[0].startswith("# "):
         lines = lines[1:]
     body = "\n".join(lines).strip() + "\n"
@@ -102,9 +105,12 @@ async def _run(
             process.communicate(stdin.encode() if stdin is not None else None), timeout
         )
     except TimeoutError:
-        process.kill()
-        await process.wait()
         raise PublishError(f"{argv[0]} {argv[1]} timed out after {timeout:g}s") from None
+    finally:
+        if process.returncode is None:  # out of time, or cancelled
+            with contextlib.suppress(ProcessLookupError):
+                process.kill()
+        await reap(process)
     return process.returncode or 0, out.decode(errors="replace")
 
 

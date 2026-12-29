@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 
 from msa.config import SandboxConfig
+from msa.lines import split_lines
 from msa.tools.audit import Violation, log_violation, reporting
 from msa.tools.capabilities import WritePolicy
 from msa.tools.errors import (
@@ -72,7 +73,7 @@ class FileView:
             if self.total_lines
             else "empty"
         )
-        lines = self.text.splitlines()
+        lines = split_lines(self.text)
         body = "\n".join(f"{n:>6}\t{line}" for n, line in enumerate(lines, self.first_line))
         view = f"{self.path} ({span}) {self.content_hash}\n{body}".rstrip("\n")
         if self.requested_last_line is None:
@@ -118,7 +119,7 @@ class Workspace:
             relative = self.root.resolve(path)
             data = self._read(relative)
             text = _decode(data, relative)
-            lines = text.splitlines(keepends=True)
+            lines = split_lines(text, keepends=True)
             first = max(1, start_line or 1)
             last = min(len(lines), end_line or len(lines))
             if lines and first > last:

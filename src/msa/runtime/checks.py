@@ -18,6 +18,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, PositiveInt, TypeAdapter, ValidationError
 
+from msa.lines import split_lines
 from msa.skills.preferences import Preference, Resolved
 from msa.skills.preferences.schema import RegexCheck, RuffCheck
 from msa.tools.errors import ToolError
@@ -145,7 +146,7 @@ async def _regex(
     found = []
     complete = False
     try:
-        for line in done.stdout.splitlines():
+        for line in split_lines(done.stdout):
             event = _RgEvent.model_validate_json(line)
             if complete:
                 raise ValueError("data after summary")

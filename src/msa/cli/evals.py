@@ -12,8 +12,8 @@ from typing import Annotated
 import typer
 
 from msa.cli import common
-from msa.cli.common import EffortOption, _fail, _settings, _with_efforts
-from msa.config import SandboxConfig
+from msa.cli.common import EffortOption, _amount, _fail, _settings, _with_efforts, _write_text
+from msa.config import MAX_BUDGET_USD, SandboxConfig
 from msa.evals import claude_code
 from msa.evals import corpus as eval_corpus
 from msa.evals import report as eval_report
@@ -49,6 +49,13 @@ def _eval_tasks(corpus: Path, task: list[str] | None) -> list[eval_corpus.Task]:
         raise _fail(str(exc)) from exc
 
 
+def _recorded(out: Path) -> list[eval_runner.Result]:
+    try:
+        return eval_runner.read_results(out / eval_runner.RESULTS)
+    except eval_runner.ResultsUnreadable as exc:
+        raise _fail(str(exc)) from exc
+
+
 @eval_app.command(name="check")
 def eval_check(
     ctx: typer.Context,
@@ -80,7 +87,10 @@ def eval_run(
     max_total_usd: Annotated[
         float,
         typer.Option(
-            min=0.01, help="Start no run once this much is spent in total (required: it spends)."
+            min=0.01,
+            max=MAX_BUDGET_USD,
+            callback=_amount,
+            help="Start no run once this much is spent in total (required: it spends).",
         ),
     ],
     corpus: CorpusDir = Path("evals"),
@@ -93,7 +103,13 @@ def eval_run(
         Path, typer.Option(help="Results directory; a rerun resumes it.", file_okay=False)
     ] = Path(".msa/evals"),
     budget_usd: Annotated[
-        float | None, typer.Option(min=0.000001, help="Per run \\[default: msa.toml].")
+        float | None,
+        typer.Option(
+            min=0.000001,
+            max=MAX_BUDGET_USD,
+            callback=_amount,
+            help="Per run \\[default: msa.toml].",
+        ),
     ] = None,
     repeats: Annotated[int, typer.Option(min=1, help="Runs per (task, arm).")] = 1,
     effort: EffortOption = None,
@@ -114,6 +130,7 @@ def eval_run(
     if set(arms) - {claude_code.ARM}:  # arm CC signs in through the claude CLI
         # no credentials: stop here, not with two errored attempts recorded per run
         asyncio.run(common._live_client(settings).aclose())
+    _recorded(out)  # refuse a damaged results file before spending
     planned = len(tasks) * len(arms) * repeats
     typer.echo(
         f"{planned} run(s), each capped at ${per_run:.2f} (one that errors is tried once "
@@ -152,7 +169,7 @@ def eval_report_command(
     ] = None,
 ) -> None:
     """What each arm achieved, and what the registered decision rule (decision.toml) says."""
-    found = eval_runner.read_results(results / eval_runner.RESULTS)
+    found = _recorded(results)
     if not found:
         raise _fail(f"no results in {results / eval_runner.RESULTS}")
     rule_file = corpus / "decision.toml"
@@ -162,9 +179,13 @@ def eval_report_command(
         text=True,
         check=False,
     ).stdout.strip()
-    text = eval_report.render(found, eval_report.load_rules(rule_file), commit or None)
+    try:
+        rules = eval_report.load_rules(rule_file)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        raise _fail(f"{rule_file} is not a decision rule: {exc!r}") from exc
+    text = eval_report.render(found, rules, commit or None)
     if output is None:
         typer.echo(text, nl=False)
     else:
-        output.write_text(text, encoding="utf-8")
+        _write_text(output, text)
         typer.echo(f"report: {output}")

@@ -5,6 +5,7 @@ replace live here: ``_client`` and ``_live_client``)."""
 from __future__ import annotations
 
 import asyncio
+import math
 from collections.abc import Coroutine
 from pathlib import Path
 from typing import Annotated, Any
@@ -59,6 +60,30 @@ NO_SETTINGS = "write one with `msa config init`"
 def _fail(message: str) -> typer.Exit:
     typer.echo(f"error: {message}", err=True)
     return typer.Exit(code=1)
+
+
+def _amount(value: float | None) -> float | None:
+    """An option's amount in dollars. A range check lets NaN through: it compares false."""
+    if value is not None and math.isnan(value):
+        raise typer.BadParameter("nan is not an amount")
+    return value
+
+
+def _read_text(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        raise _fail(f"{path} is not UTF-8 text") from exc
+    except OSError as exc:
+        raise _fail(f"{path} cannot be read: {exc.strerror}") from exc
+
+
+def _write_text(path: Path, text: str) -> None:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    except OSError as exc:
+        raise _fail(f"{path} cannot be written: {exc.strerror}") from exc
 
 
 def _usd(micros: int) -> str:

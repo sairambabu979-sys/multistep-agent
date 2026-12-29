@@ -312,3 +312,10 @@ def test_os_failures_while_writing_become_tool_errors(
     with pytest.raises(ToolError, match=re.escape(message)) as info:
         coder.create_file("src/new.py", "x")
     assert type(info.value).__name__ == kind
+
+
+def test_lines_are_numbered_as_git_and_ruff_number_them(tree: Tree, coder: Workspace) -> None:
+    (tree.repo / "src" / "feed.py").write_text("a = 1\n\x0c\nb = 'x\u2028y'\nc = 3\n")
+    view = coder.read_file("src/feed.py", 4, 4)
+    assert (view.text, view.total_lines) == ("c = 3\n", 4)
+    assert view.render().endswith("     4\tc = 3")

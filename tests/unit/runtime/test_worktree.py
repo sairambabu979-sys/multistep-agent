@@ -88,10 +88,29 @@ def test_diff_is_a_patch_the_repository_accepts(repo: Path, tmp_path: Path) -> N
     (made.path / "tests" / "test_greeter.py").unlink()
     head = asyncio.run(made.snapshot())
     patch = asyncio.run(made.diff(base_of(repo), head))
-    assert "+x = 1" in patch
+    assert b"+x = 1" in patch
     assert asyncio.run(made.changed_files(base_of(repo), head)) == ["src/extra.py"]
-    (tmp_path / "patch.diff").write_bytes(patch.encode())
+    (tmp_path / "patch.diff").write_bytes(patch)
     sync_git(repo, "apply", "--check", str(tmp_path / "patch.diff"))
+
+
+@pytest.mark.parametrize("setting", ["", "diff.noprefix=true"])
+def test_a_patch_to_a_file_that_is_not_utf_8_applies_exactly(
+    repo: Path, tmp_path: Path, setting: str
+) -> None:
+    """The approver is told to apply patch.diff: a replaced character made git refuse it."""
+    if setting:
+        sync_git(repo, "config", *setting.split("="))
+    (repo / "legacy.txt").write_bytes("caf\u00e9\nold\n".encode("latin-1"))
+    sync_git(repo, "add", ".")
+    sync_git(repo, "commit", "-qm", "legacy")
+    made = worktree(repo, tmp_path)
+    after = "caf\u00e9\nnew \u00fc\n".encode("latin-1")
+    (made.path / "legacy.txt").write_bytes(after)
+    patch = asyncio.run(made.diff(base_of(repo), asyncio.run(made.snapshot())))
+    (tmp_path / "patch.diff").write_bytes(patch)
+    sync_git(repo, "apply", "-p1", str(tmp_path / "patch.diff"))
+    assert (repo / "legacy.txt").read_bytes() == after
 
 
 def test_a_failing_git_command_raises_git_error(repo: Path, tmp_path: Path) -> None:

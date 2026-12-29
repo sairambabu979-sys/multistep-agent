@@ -27,6 +27,10 @@ class CassetteMiss(LookupError):
     pass
 
 
+class CassetteUnreadable(ValueError):
+    pass
+
+
 class CassetteClient:
     def __init__(
         self,
@@ -43,12 +47,19 @@ class CassetteClient:
         self._recorded: list[dict[str, Any]] = []
         self._replay: dict[tuple[str, str], deque[Any]] = defaultdict(deque)
         if mode == "replay":
-            data = json.loads(path.read_text(encoding="utf-8"))
-            if data.get("version") != CASSETTE_VERSION:
-                raise ValueError(f"{path}: cassette version {data.get('version')} is unsupported")
-            for interaction in data["interactions"]:
-                key = (interaction["kind"], interaction["digest"])
-                self._replay[key].append(interaction["response"])
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+                version = data["version"]
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                raise CassetteUnreadable(f"{path} is not a cassette: {exc!r}") from exc
+            if version != CASSETTE_VERSION:
+                raise CassetteUnreadable(f"{path}: cassette version {version} is unsupported")
+            try:
+                for interaction in data["interactions"]:
+                    key = (interaction["kind"], interaction["digest"])
+                    self._replay[key].append(interaction["response"])
+            except (KeyError, TypeError) as exc:
+                raise CassetteUnreadable(f"{path} is not a cassette: {exc!r}") from exc
 
     async def create(self, request: Request) -> Response:
         response: Response = await self._exchange("create", request)

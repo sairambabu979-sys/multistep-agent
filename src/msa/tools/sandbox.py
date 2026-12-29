@@ -42,6 +42,7 @@ from pathlib import Path
 from typing import Literal
 
 from msa.config import SandboxConfig
+from msa.lines import split_lines
 from msa.tools.audit import Report, log_violation, reporting
 from msa.tools.errors import CommandRejected, CommandUnavailable
 from msa.tools.paths import Root
@@ -208,7 +209,7 @@ class LocalSandbox:
             raise CommandRejected(f"search failed: {done.stderr.strip() or done.render()}")
         limit = self.config.search_limit_matches
         found: list[Match] = []
-        for line in done.stdout.splitlines():
+        for line in split_lines(done.stdout):
             match = _rg_match(line)
             if match is None:
                 continue
@@ -321,8 +322,7 @@ class LocalSandbox:
             exit_code = None
         finally:
             _kill_group(process.pid)  # also whatever it left running in the background
-            if process.returncode is None:
-                await process.wait()
+            await reap(process)
         return Completed(
             command=shown,
             exit_code=exit_code,
@@ -590,6 +590,21 @@ async def _drain(stream: asyncio.StreamReader | None, sink: _Capped) -> None:
         return
     while chunk := await stream.read(1 << 16):
         sink.add(chunk)
+
+
+async def reap(process: asyncio.subprocess.Process) -> None:
+    """Close this side of a finished or killed process's pipes, then wait for it to exit.
+
+    In that order. asyncio closes a pipe only once it has read it to the end, which never
+    comes for output a timeout cut off, or while a child that left the process group holds
+    the other side. Python 3.12 does not report the exit until every pipe is closed, so
+    waiting first waits forever; and a pipe left open is a file a server never gets back."""
+    transport: asyncio.SubprocessTransport = process._transport  # type: ignore[attr-defined]  # asyncio has no public way to do this
+    for fd in (0, 1, 2):
+        if (pipe := transport.get_pipe_transport(fd)) is not None and not pipe.is_closing():
+            # A pipe to the process is dropped, not flushed: nothing is left to read it.
+            pipe.abort() if isinstance(pipe, asyncio.WriteTransport) else pipe.close()
+    await process.wait()
 
 
 def _kill_group(pid: int) -> None:

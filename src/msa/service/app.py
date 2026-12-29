@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
@@ -23,14 +24,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated, Any, Literal, cast
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
 from fastapi import Path as PathParam
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import PlainTextResponse, StreamingResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from msa import __version__
-from msa.config import LimitsConfig, MsaConfig, TemporalConfig
+from msa.config import MAX_BUDGET_USD, LimitsConfig, MsaConfig, TemporalConfig
 from msa.core import RunState, TransitionRejected
 from msa.core.events import AnyEvent
 from msa.core.graph import GLOBAL_ESCAPES
@@ -46,13 +48,19 @@ from msa.runtime.artifacts import RunFiles, digest_of
 from msa.runtime.clock import Clock, LogicalClock, SystemClock
 from msa.runtime.intake import secrets_in_task
 from msa.runtime.interpreter import Interpreter, Observer
-from msa.runtime.journal import JournalConflict, SqlJournal, UnknownRun, open_journal
+from msa.runtime.journal import (
+    JournalConflict,
+    JournalError,
+    SqlJournal,
+    UnknownRun,
+    open_journal,
+)
 from msa.runtime.simulation import Profile, SimulatedEnvironment, SimulationConfig
 from msa.runtime.telemetry import Traced
 from msa.service.audit import AuditLog, Entry
 from msa.service.runner import Factory, Runner
 from msa.service.temporal import TemporalBridge
-from msa.service.tokens import Principal, Role, TokenStore
+from msa.service.tokens import Principal, Role, TokenError, TokenStore
 from msa.skills import policy, registry
 from msa.skills.preferences import PreferenceError
 
@@ -72,6 +80,9 @@ RECORDS = (
 )
 TERMINAL = frozenset(p.value for p in TERMINAL_PHASES)
 RunPath = Annotated[str, PathParam(pattern=RUN_ID_PATTERN)]
+After = Annotated[int, Query(le=2**63 - 1)]  # a sequence number: what the journal can compare
+
+_log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -133,7 +144,7 @@ class StartRun(BaseModel):
     task: str = Field(min_length=1, max_length=20_000)
     run_id: Annotated[str, Field(pattern=RUN_ID_PATTERN)] | None = None
     simulate: Simulate | None = None  # a simulated run: no model, no repository changes
-    budget_usd: float | None = Field(default=None, gt=0)
+    budget_usd: float | None = Field(default=None, gt=0, le=MAX_BUDGET_USD)
 
 
 class Reason(BaseModel):
@@ -167,9 +178,14 @@ def service(request: Request) -> Service:
 
 def _principal(request: Request, svc: Service) -> Principal:
     scheme, _, token = request.headers.get("authorization", "").partition(" ")
-    found = svc.tokens.verify(token.strip()) if scheme.lower() == "bearer" else None
+    action = f"{request.method} {request.url.path}"
+    try:
+        found = svc.tokens.verify(token.strip()) if scheme.lower() == "bearer" else None
+    except TokenError as exc:  # nobody can be identified, so nobody gets in
+        _log.error("%s", exc)
+        svc.audit.record(Entry("anonymous", "-", action, None, 503, "the token file is damaged"))
+        raise HTTPException(503, "the server cannot read its tokens; see its log") from exc
     if found is None:
-        action = f"{request.method} {request.url.path}"
         svc.audit.record(Entry("anonymous", "-", action, None, 401))
         raise HTTPException(401, "a valid bearer token is required (msa tokens add)")
     return found
@@ -307,7 +323,7 @@ def run(run_id: RunPath, _: Viewer, svc: Svc) -> dict[str, Any]:
 
 
 @router.get("/runs/{run_id}/events")
-def events(run_id: RunPath, _: Viewer, svc: Svc, after: int = 0) -> list[dict[str, Any]]:
+def events(run_id: RunPath, _: Viewer, svc: Svc, after: After = 0) -> list[dict[str, Any]]:
     try:
         return _events(svc, RunId(run_id), max(after, 0))
     except UnknownRun as exc:
@@ -324,7 +340,7 @@ def run_timeline(run_id: RunPath, _: Viewer, svc: Svc) -> list[str]:
 
 
 @router.get("/runs/{run_id}/stream")
-async def stream(run_id: RunPath, _: Viewer, svc: Svc, after: int = 0) -> StreamingResponse:
+async def stream(run_id: RunPath, _: Viewer, svc: Svc, after: After = 0) -> StreamingResponse:
     """Server-sent events: one per journaled event (``id`` is its sequence number, so a
     client reconnects with ``?after=``), then ``end`` once the run is over."""
     rid = RunId(run_id)
@@ -751,6 +767,34 @@ def default_factory(settings: Settings) -> Factory:
     return make
 
 
+def _invalid(_: Request, exc: Exception) -> JSONResponse:
+    """What was wrong with a request, never the input itself: it can hold what JSON cannot
+    carry back (NaN, half a surrogate pair), or a secret."""
+    errors = exc.errors() if isinstance(exc, RequestValidationError) else ()
+    return JSONResponse(
+        {
+            "detail": [
+                {
+                    "type": e["type"],
+                    "loc": [
+                        p if isinstance(p, int) else str(p).encode("utf-8", "replace").decode()
+                        for p in e["loc"]
+                    ],
+                    "msg": e["msg"],
+                }
+                for e in errors
+            ]
+        },
+        status_code=422,
+    )
+
+
+def _no_journal(_: Request, exc: Exception) -> JSONResponse:
+    _log.error("the journal is unavailable: %s", exc)
+    detail = "the server cannot read its journal; see its log"
+    return JSONResponse({"detail": detail}, status_code=503)
+
+
 def create_app(settings: Settings, *, factory: Factory | None = None) -> FastAPI:
     runner = Runner(settings.open_journal, factory or default_factory(settings))
 
@@ -790,5 +834,7 @@ def create_app(settings: Settings, *, factory: Factory | None = None) -> FastAPI
             span.set_attribute("http.response.status_code", response.status_code)
             return response
 
+    app.add_exception_handler(RequestValidationError, _invalid)
+    app.add_exception_handler(JournalError, _no_journal)
     app.include_router(router)
     return app

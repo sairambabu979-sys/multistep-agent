@@ -82,7 +82,10 @@ def tokens_add(
 @tokens_app.command(name="list")
 def tokens_list(ctx: typer.Context, db: Db = None) -> None:
     """Who holds a token, with which role. Tokens themselves are never stored."""
-    found = list(TokenStore(_state_dir(ctx, db) / "tokens.json").principals())
+    try:
+        found = list(TokenStore(_state_dir(ctx, db) / "tokens.json").principals())
+    except TokenError as exc:
+        raise _fail(str(exc)) from exc
     if not found:
         typer.echo("no tokens")
     for who, created in found:

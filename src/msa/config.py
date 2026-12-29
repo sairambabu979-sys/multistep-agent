@@ -25,7 +25,6 @@ from pydantic import (
     AfterValidator,
     Field,
     NonNegativeInt,
-    PositiveFloat,
     PositiveInt,
     StringConstraints,
     ValidationError,
@@ -42,6 +41,10 @@ DEFAULT_CONFIG = Path("msa.toml")
 # claude-opus-5-5-20260401 is a common copy-paste error, so version parts are 1-2 digits.
 ModelId = Annotated[str, StringConstraints(pattern=r"^claude-[a-z]+(?:-\d{1,2})+$")]
 BetaFlag = Annotated[str, StringConstraints(pattern=r"^[a-z0-9-]+-\d{4}-\d{2}-\d{2}$")]
+PositiveFloat = Annotated[float, Field(gt=0, allow_inf_nan=False)]
+# Far above any real run, and low enough that no amount or deadline overflows.
+MAX_BUDGET_USD = 1_000_000.0
+MAX_WALL_CLOCK_MINUTES = 10 * 366 * 24 * 60
 UsdPerMillionTokens = Annotated[Decimal, Field(ge=0, decimal_places=6)]
 
 
@@ -196,8 +199,8 @@ class LimitsConfig(Frozen):
     """Defaults for every run. The loop bounds default to the core's own defaults, which are
     the limits the state machine is exhaustively model-checked at."""
 
-    budget_usd: PositiveFloat = 5.0
-    wall_clock_minutes: PositiveInt = 45
+    budget_usd: Annotated[PositiveFloat, Field(le=MAX_BUDGET_USD)] = 5.0
+    wall_clock_minutes: Annotated[PositiveInt, Field(le=MAX_WALL_CLOCK_MINUTES)] = 45
     max_replans: NonNegativeInt = Limits.model_fields["max_replans"].default
     max_revisions: NonNegativeInt = Limits.model_fields["max_revisions"].default
     max_negotiation_rounds: PositiveInt = Limits.model_fields["max_negotiation_rounds"].default
@@ -433,8 +436,8 @@ class TestingConfig(Frozen):
 class AdmissionConfig(Frozen):
     """CREATED (ADR-015): what a run may ask for before any work starts."""
 
-    max_budget_usd: PositiveFloat = 50.0
-    max_wall_clock_minutes: PositiveInt = 240
+    max_budget_usd: Annotated[PositiveFloat, Field(le=MAX_BUDGET_USD)] = 50.0
+    max_wall_clock_minutes: Annotated[PositiveInt, Field(le=MAX_WALL_CLOCK_MINUTES)] = 240
     # Live runs of one repository at a time, parked ones included: each holds worktrees and
     # may be waiting on a person.
     max_live_runs: PositiveInt = 4
@@ -603,7 +606,9 @@ def load_config(path: Path = DEFAULT_CONFIG) -> MsaConfig:
             raw = tomllib.load(handle)
     except FileNotFoundError as exc:
         raise ConfigError(f"{path} not found") from exc
-    except tomllib.TOMLDecodeError as exc:
+    except OSError as exc:
+        raise ConfigError(f"{path} cannot be read: {exc.strerror}") from exc
+    except ValueError as exc:  # TOMLDecodeError, or a file that is not UTF-8
         raise ConfigError(f"{path}: invalid TOML: {exc}") from exc
     try:
         return MsaConfig.model_validate(raw)

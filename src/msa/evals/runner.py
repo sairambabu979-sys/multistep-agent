@@ -28,6 +28,7 @@ not leave an arm short of the results the decision rule needs. The errored attem
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import time
 from collections import Counter
@@ -35,7 +36,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from msa.agents.schemas import Plan
 from msa.config import MsaConfig
@@ -45,6 +46,7 @@ from msa.core.values import Escalation, Phase
 from msa.evals import claude_code
 from msa.evals.corpus import Task, export_tree, materialize
 from msa.evals.scoring import hidden_tests
+from msa.lines import split_lines
 from msa.llm.client import MessagesClient
 from msa.llm.store import SqliteResponseStore
 from msa.runtime import live
@@ -306,11 +308,43 @@ def _outcome(state: RunState) -> str:
     return f"stopped in {state.phase.value}"
 
 
+class ResultsUnreadable(ValueError):
+    pass
+
+
 def read_results(path: Path) -> list[Result]:
-    if not path.exists():
+    """Every recorded result. A line a crash left torn is skipped, as if the crash had come
+    just before it: its run is made again. Any other line that is not a result is refused,
+    since a comparison must not quietly lose one."""
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except FileNotFoundError:
         return []
-    lines = path.read_text(encoding="utf-8").splitlines()
-    return [Result.model_validate_json(line) for line in lines if line.strip()]
+    except OSError as exc:
+        raise ResultsUnreadable(f"{path} cannot be read: {exc.strerror}") from exc
+    found = []
+    for number, line in enumerate(split_lines(text), start=1):
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        try:
+            found.append(Result.model_validate(entry))
+        except ValidationError as exc:
+            raise ResultsUnreadable(f"{path}, line {number}, is not a result") from exc
+    return found
+
+
+def _append(path: Path, result: Result) -> None:
+    line = (json.dumps(result.model_dump(mode="json")) + "\n").encode()
+    with path.open("a+b") as sink:
+        if sink.seek(0, os.SEEK_END) > 0:  # do not run on from a line a crash left torn
+            sink.seek(-1, os.SEEK_END)
+            if sink.read(1) != b"\n":
+                line = b"\n" + line
+        sink.write(line)
+        sink.flush()
+        os.fsync(sink.fileno())  # it was paid for
 
 
 async def run_all(
@@ -370,8 +404,7 @@ async def run_all(
                             budget_usd=budget_usd,
                             repeat=repeat,
                         )
-                    with results_path.open("a", encoding="utf-8") as sink:
-                        sink.write(json.dumps(result.model_dump(mode="json")) + "\n")
+                    _append(results_path, result)
                     attempts[key] += 1
                     spent += result.spend_usd
                     if result.error is None:

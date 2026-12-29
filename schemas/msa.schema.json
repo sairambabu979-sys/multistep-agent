@@ -7,6 +7,7 @@
         "max_budget_usd": {
           "default": 50.0,
           "exclusiveMinimum": 0,
+          "maximum": 1000000.0,
           "title": "Max Budget Usd",
           "type": "number"
         },
@@ -19,6 +20,7 @@
         "max_wall_clock_minutes": {
           "default": 240,
           "exclusiveMinimum": 0,
+          "maximum": 5270400,
           "title": "Max Wall Clock Minutes",
           "type": "integer"
         }
@@ -410,6 +412,7 @@
         "budget_usd": {
           "default": 5.0,
           "exclusiveMinimum": 0,
+          "maximum": 1000000.0,
           "title": "Budget Usd",
           "type": "number"
         },
@@ -442,6 +445,7 @@
         "wall_clock_minutes": {
           "default": 45,
           "exclusiveMinimum": 0,
+          "maximum": 5270400,
           "title": "Wall Clock Minutes",
           "type": "integer"
         }
